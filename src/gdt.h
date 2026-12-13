@@ -1,5 +1,5 @@
 /* ============================================================
- *  nightglean kernel - GDT & TSS interface
+ *  夔衡 Kuiheng - GDT & TSS interface
  *  Build 007: Ring 3 user mode
  *
  *  Segment selectors:

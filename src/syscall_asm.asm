@@ -1,5 +1,5 @@
 ; ============================================================
-;  nightglean kernel - System call assembly layer
+;  夔衡 Kuiheng - System call assembly layer
 ;  Build 007: Ring 3 user mode
 ; ============================================================
 
@@ -84,7 +84,7 @@ syscall_stub:
 ; ------------------------------------------------------------
 global shell_program
 shell_program:
-    ; Print initial prompt "nightglean> "
+    ; Print initial prompt "kuiheng> "
     mov eax, 0                      ; SYS_PRINT
     mov ebx, prompt
     mov ecx, prompt_len
@@ -152,9 +152,8 @@ user_program:
     jmp .loop                       ; never exits; timer does the switching
 
 section .rodata
-prompt:      db "nightglean> ", 0
-prompt_len:  equ 12
+prompt:      db "kuiheng> ", 0          ; 产品名（不是厂牌）
+prompt_len:  equ 9                      ; sizeof("kuiheng> ")-1
 ; Line buffer lives in .rodata (linked into a U/S=1 RW user page) so ring3
 ; can write it.  Must NOT be .bss (that lands in supervisor-only kernel .bss).
 cmdline:     times 64 db 0
-

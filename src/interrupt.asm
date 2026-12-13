@@ -1,5 +1,5 @@
 ; ============================================================
-;  nightglean kernel - Interrupt & Task Switch routines
+;  夔衡 Kuiheng - Interrupt & Task Switch routines
 ;  Build 005: Preemptive Multitasking
 ;
 ;  Design: the timer IRQ saves a full register frame on the

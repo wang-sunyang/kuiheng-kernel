@@ -1,6 +1,8 @@
-# nightglean 设计愿景
+# 夔衡 Kuiheng 设计愿景
 
 > 2026，重新定义操作系统。
+
+nightglean 出品 · *a nightglean kernel · 长夜拾星*
 
 ## 我们重新定义了什么？
 
@@ -31,4 +33,15 @@
 - [x] Build 010：抢占式进程调度（PIT 抢占 ring3，保存/恢复 ESP + CR3，round-robin）
 - [x] Build 011：交互式 shell（PS/2 键盘 IRQ1 + ring3 行编辑 + help/echo/ver/whoami）
 - [x] Build 012：文件 I/O 系统调用（SYS_LS/CAT/WRITE + shell 的 ls/cat/write 操作 NGFS）
-- [ ] Build 013：系统调用参数安全 + 用户程序崩溃隔离（非法 syscall 不拖垮内核）
+- [x] Build 013：系统调用参数安全 + 用户程序崩溃隔离（非法 syscall 不拖垮内核）
+
+## 命名分层
+
+| 层 | 名称 | 用在哪 |
+|----|------|--------|
+| 厂牌 | nightglean / 长夜拾星 | GitHub org、`presents` 行、内核署名 |
+| 产品 | 夔衡 / Kuiheng | 内核名、repo 名、`uname -s` |
+| 内核署名 | a nightglean kernel · 长夜拾星 | 引导页署名行 |
+
+三层各司其职，不合并、不互相替代。源码里的唯一真源是
+[`src/version.h`](../src/version.h)。

@@ -1,5 +1,5 @@
 /* ============================================================
- *  nightglean kernel - C kernel core
+ *  夔衡 Kuiheng - C kernel core
  *  Build 007: Ring 3 user mode + system calls
  *
  *  No standard library. Direct VGA text buffer access at 0xB8000.
@@ -16,6 +16,7 @@
 #include "syscall.h"
 #include "process.h"
 #include "keyboard.h"
+#include "version.h"
 
 /* VGA text buffer pointer */
 static volatile unsigned short *vga = (volatile unsigned short *)0xB8000;
@@ -231,6 +232,11 @@ static void show_e820_entries(void)
 /* Forward declarations */
 static void syscall_print_fn(const char *str, unsigned int len);
 static void syscall_putc_fn(char ch);
+static void term_set_origin(int row);
+static int  kh_banner(void);
+static int  ngfs_selftest(int row0);
+void        kernel_boot_tasks(void);
+static int  term_row = 18;              /* 终端游标行，由 term_set_origin() 设定 */
 
 /* ------------------------------------------------------------
  *  Demo tasks: three independent tasks each printing its own
@@ -271,6 +277,157 @@ static void task_gamma(void)
     }
 }
 
+/* ============================================================
+ *  Build 013: 引导页（boot banner）与命名分层
+ *
+ *  命名三层不得混用：
+ *    厂牌   nightglean / 长夜拾星      —— 只出现在 "presents" 和内核署名里
+ *    产品   夔衡 / Kuiheng             —— 内核名、repo 名、uname -s
+ *    署名   a nightglean kernel · 长夜拾星
+ *
+ *  发布版（make BANNER=release）：
+ *      nightglean presents
+ *      （空行）
+ *      夔衡 Kuiheng 0.1.0
+ *      a nightglean kernel · 长夜拾星
+ *      夔鼓一响，雷霆有律。
+ *      2026 — redefining the OS.
+ *
+ *  开发版（make 默认）：
+ *      夔衡 Kuiheng 0.1.0 — a nightglean kernel
+ *
+ *  VGA 文本模式（80x25 / CP437）没有「夔」的字形，所以产品行默认走
+ *  ASCII 兜底 "Kuiheng (夔衡) 0.1.0"：即使字形缺失，读起来仍是
+ *  "Kuiheng (...) 0.1.0"。想要纯 ASCII 可用 -DKH_STRICT_ASCII=1
+ *  得到 "Kuiheng 0.1.0"。
+ *
+ *  完整 UTF-8 引导页同时送到 COM1 串口（不依赖任何字体），
+ *  `qemu -serial stdio` 就能逐字看到正确的六行。
+ * ============================================================ */
+
+/* 产品行：默认 ASCII 兜底；-DKH_STRICT_ASCII=1 退成纯 ASCII。 */
+#if defined(KH_STRICT_ASCII) && KH_STRICT_ASCII
+#  define KH_BANNER_PRODUCT_LINE  "Kuiheng " KH_VERSION
+#else
+#  define KH_BANNER_PRODUCT_LINE  "Kuiheng (夔衡) " KH_VERSION
+#endif
+
+/* 开发版一行：产品 + 版本 —— 内核署名 */
+#define KH_BANNER_DEV_LINE  "夔衡 Kuiheng " KH_VERSION " — a nightglean kernel"
+
+/* --- COM1 (0x3F8) 串口：不需要字体的引导页出口 --- */
+static inline void serial_outb(unsigned short port, unsigned char v)
+{
+    __asm__ volatile ("outb %0, %1" :: "a"(v), "d"(port));
+}
+static inline unsigned char serial_inb(unsigned short port)
+{
+    unsigned char v;
+    __asm__ volatile ("inb %1, %0" : "=a"(v) : "d"(port));
+    return v;
+}
+static void serial_init(void)
+{
+    serial_outb(0x3F9, 0x00);   /* disable interrupts */
+    serial_outb(0x3FB, 0x80);   /* enable DLAB */
+    serial_outb(0x3F8, 0x01);   /* divisor low: 115200 baud */
+    serial_outb(0x3F9, 0x00);
+    serial_outb(0x3FB, 0x03);   /* 8N1 */
+    serial_outb(0x3FA, 0xC7);   /* enable FIFO */
+    serial_outb(0x3FC, 0x0B);   /* IRQs enabled, RTS/DSR */
+}
+static void serial_puts(const char *s)
+{
+    while (*s) {
+        while (!(serial_inb(0x3FD) & 0x20)) { /* wait for THR empty */ }
+        serial_outb(0x3F8, (unsigned char)*s++);
+    }
+}
+static void serial_putln(const char *s) { serial_puts(s); serial_puts("\r\n"); }
+
+/* 打印引导页，返回下一块内容可用的行号。 */
+static int kh_banner(void)
+{
+    serial_init();
+
+#if KH_BANNER_RELEASE
+    /* --- 发布版：厂牌 -> 空行 -> 产品 -> 内核署名 -> slogan -> tagline --- */
+    print_at(0, 0, "nightglean presents", COLOR_CYAN_ON_BLACK);
+    print_at(2, 0, KH_BANNER_PRODUCT_LINE, COLOR_GREEN_ON_BLACK);
+    print_at(3, 0, KH_SIGNATURE_CJK, COLOR_GREEN_ON_BLACK);
+    print_at(4, 0, KH_SLOGAN_CJK, COLOR_GREEN_ON_BLACK);
+    print_at(5, 0, KH_TAGLINE, COLOR_GREEN_ON_BLACK);
+
+    serial_putln("nightglean presents");
+    serial_putln("");
+    /* 串口用完整 UTF-8 产品行（不兜底） */
+    serial_putln("夔衡 Kuiheng " KH_VERSION);
+    serial_putln(KH_SIGNATURE_CJK);
+    serial_putln(KH_SLOGAN_CJK);
+    serial_putln(KH_TAGLINE);
+    return 6;
+#else
+    /* --- 开发版：一行 --- */
+    print_at(0, 0, KH_BANNER_DEV_LINE, COLOR_GREEN_ON_BLACK);
+    print_at(1, 0, "================================================================================", COLOR_CYAN_ON_BLACK);
+
+    serial_putln(KH_BANNER_DEV_LINE);
+    return 2;
+#endif
+}
+
+/* ------------------------------------------------------------
+ *  NGFS 自检（Build 006/012，Build 013 压缩为两行以给引导页腾位置）。
+ *  真实地 create/write/read/compare/delete，结果打印在 row0 和 row0+1。
+ *  返回占用的行数。
+ * ------------------------------------------------------------ */
+static int ngfs_selftest(int row0)
+{
+    fs_init();
+    int col = print_at_ret(row0, 0,
+        "NGFS (Kuiheng File System) 128 blk x 512B, free = ", COLOR_CYAN_ON_BLACK);
+    col = print_dec(row0, col, fs_free_blocks(), COLOR_LIGHT_BLUE);
+    print_at(row0, col, " blocks", COLOR_WHITE_ON_BLACK);
+
+    /* 内容由版本常量拼出，长度用 sizeof 驱动，避免再出现硬编码 52。 */
+    static const char msg1[] = "Kuiheng " KH_VERSION " - 2026 - redefining the OS.";
+    static const char msg2[] = "Boot OK | Paging OK | PMM OK | Heap OK | Sched OK | NGFS OK";
+
+    int fd1 = fs_create("README.TXT");
+    int fd2 = fs_create("KERNEL.LOG");
+    int w1 = fs_write(fd1, msg1, sizeof(msg1) - 1);
+    int w2 = fs_write(fd2, msg2, sizeof(msg2) - 1);
+
+    char buf[64];
+    int r1 = fs_read(fd1, buf, 64);
+    int ok1 = (r1 == (int)(sizeof(msg1) - 1));
+    for (int i = 0; i < (int)(sizeof(msg1) - 1) && ok1; i++) {
+        if (buf[i] != msg1[i]) ok1 = 0;
+    }
+
+    fs_delete("KERNEL.LOG");
+    int gone = (fs_lookup("KERNEL.LOG") < 0) ? 1 : 0;
+
+    col = print_at_ret(row0 + 1, 0, "  create inode ", COLOR_WHITE_ON_BLACK);
+    col = print_dec(row0 + 1, col, (fd1 >= 0) ? (unsigned)fd1 : 0, COLOR_GREEN_ON_BLACK);
+    col = print_at_ret(row0 + 1, col, "/", COLOR_WHITE_ON_BLACK);
+    col = print_dec(row0 + 1, col, (fd2 >= 0) ? (unsigned)fd2 : 0, COLOR_GREEN_ON_BLACK);
+    col = print_at_ret(row0 + 1, col, "  write ", COLOR_WHITE_ON_BLACK);
+    col = print_dec(row0 + 1, col, (w1 > 0) ? (unsigned)w1 : 0, COLOR_GREEN_ON_BLACK);
+    col = print_at_ret(row0 + 1, col, "/", COLOR_WHITE_ON_BLACK);
+    col = print_dec(row0 + 1, col, (w2 > 0) ? (unsigned)w2 : 0, COLOR_GREEN_ON_BLACK);
+    col = print_at_ret(row0 + 1, col, "B  readback ", COLOR_WHITE_ON_BLACK);
+    print_at(row0 + 1, col, ok1 ? "MATCH" : "MISMATCH",
+             ok1 ? COLOR_GREEN_ON_BLACK : COLOR_YELLOW);
+    col += ok1 ? 5 : 8;
+    col = print_at_ret(row0 + 1, col, "  rm=", COLOR_WHITE_ON_BLACK);
+    col = print_dec(row0 + 1, col, (unsigned)gone, COLOR_GREEN_ON_BLACK);
+    col = print_at_ret(row0 + 1, col, " free=", COLOR_WHITE_ON_BLACK);
+    print_dec(row0 + 1, col, fs_free_blocks(), COLOR_LIGHT_BLUE);
+
+    return 2;
+}
+
 /* ------------------------------------------------------------
  *  kernel_main - the C entry point of our kernel
  * ------------------------------------------------------------ */
@@ -278,11 +435,8 @@ void kernel_main(void)
 {
     clear_screen();
 
-    /* --- Header --- */
-    print_at(0, 0, "================================================================================", COLOR_CYAN_ON_BLACK);
-    print_at(1, 8, "  nightglean kernel", COLOR_GREEN_ON_BLACK);
-    print_at(2, 8, "  Build 012 - SHELL + NGFS FILE COMMANDS", COLOR_GREEN_ON_BLACK);
-    print_at(3, 0, "================================================================================", COLOR_CYAN_ON_BLACK);
+    /* --- 引导页：命名分层（厂牌 / 产品 / 内核署名） --- */
+    int base = kh_banner();
 
     /* --- Set up the machine --- */
     unsigned int pd_addr = setup_paging();   /* identity-map 128MB */
@@ -290,77 +444,23 @@ void kernel_main(void)
     pmm_init();                              /* physical page allocator */
     heap_init();                             /* kernel heap */
 
-    /* ============================================================
-     *  NGFS FILESYSTEM SELF-TEST
-     * ============================================================ */
-    print_at(5, 4, "NGFS (nightglean File System) on 64KB RAM disk:", COLOR_CYAN_ON_BLACK);
-    fs_init();
-    int col = print_at_ret(6, 4, "  formatted: 128 blocks x 512B, free = ", COLOR_WHITE_ON_BLACK);
-    col = print_dec(6, col, fs_free_blocks(), COLOR_LIGHT_BLUE);
-    print_at(6, col, " blocks", COLOR_WHITE_ON_BLACK);
-
-    /* Create two files */
-    int fd1 = fs_create("README.TXT");
-    int fd2 = fs_create("KERNEL.LOG");
-    col = print_at_ret(7, 4, "  create README.TXT -> inode ", COLOR_WHITE_ON_BLACK);
-    print_dec(7, col, (fd1 >= 0) ? (unsigned)fd1 : 0, COLOR_GREEN_ON_BLACK);
-    col = print_at_ret(8, 4, "  create KERNEL.LOG -> inode ", COLOR_WHITE_ON_BLACK);
-    print_dec(8, col, (fd2 >= 0) ? (unsigned)fd2 : 0, COLOR_GREEN_ON_BLACK);
-
-    /* Write content into README.TXT */
-    const char *msg1 = "nightglean OS - 2026 - redefining operating systems!";
-    int w1 = fs_write(fd1, msg1, 52);
-    const char *msg2 = "Boot OK | Paging OK | PMM OK | Heap OK | Sched OK | NGFS OK";
-    int w2 = fs_write(fd2, msg2, 59);
-    col = print_at_ret(9, 4, "  write: README.TXT ", COLOR_WHITE_ON_BLACK);
-    col = print_dec(9, col, (w1 > 0) ? (unsigned)w1 : 0, COLOR_GREEN_ON_BLACK);
-    col = print_at_ret(9, col, "B, KERNEL.LOG ", COLOR_WHITE_ON_BLACK);
-    col = print_dec(9, col, (w2 > 0) ? (unsigned)w2 : 0, COLOR_GREEN_ON_BLACK);
-    print_at(9, col, "B", COLOR_WHITE_ON_BLACK);
-
-    /* Read back and verify */
-    char buf[64];
-    int r1 = fs_read(fd1, buf, 64);
-    int ok1 = (r1 == 52);
-    for (int i = 0; i < 52 && ok1; i++) if (buf[i] != msg1[i]) ok1 = 0;
-    col = print_at_ret(10, 4, "  readback README.TXT: ", COLOR_WHITE_ON_BLACK);
-    print_at(10, col, ok1 ? "\"nightglean OS - 2026 ...\" MATCH" : "MISMATCH",
-             ok1 ? COLOR_GREEN_ON_BLACK : COLOR_YELLOW);
-
-    /* List directory */
-    print_at(11, 4, "  DIRECTORY:", COLOR_CYAN_ON_BLACK);
-    int drow = 12;
-    for (int i = 0; i < FS_MAX_FILES; i++) {
-        struct fs_inode *in = fs_get_inode(i);
-        if (in && (in->flags & FS_INODE_USED)) {
-            col = print_at_ret(drow, 6, in->name, COLOR_LIGHT_BLUE);
-            col = print_at_ret(drow, col, "  ", COLOR_WHITE_ON_BLACK);
-            col = print_dec(drow, col, in->size, COLOR_GREEN_ON_BLACK);
-            print_at(drow, col, " bytes", COLOR_WHITE_ON_BLACK);
-            drow++;
-        }
-    }
-
-    /* Delete KERNEL.LOG and verify */
-    fs_delete("KERNEL.LOG");
-    col = print_at_ret(14, 4, "  delete KERNEL.LOG -> lookup = ", COLOR_WHITE_ON_BLACK);
-    col = print_dec(14, col, (fs_lookup("KERNEL.LOG") < 0) ? 0 : 1, COLOR_GREEN_ON_BLACK);
-    col = print_at_ret(14, col, " (0=gone), free = ", COLOR_WHITE_ON_BLACK);
-    col = print_dec(14, col, fs_free_blocks(), COLOR_LIGHT_BLUE);
+    /* --- NGFS 文件系统自检（两行） --- */
+    ngfs_selftest(base);
 
     /* --- Show current CR0 for verification --- */
     unsigned int cr0 = read_cr0();
-    print_at(15, 4, "CR0 = 0x", COLOR_WHITE_ON_BLACK);
-    print_hex32(15, 12, cr0, COLOR_LIGHT_BLUE);
-    print_at(15, 22, "  (PG=1, PE=1) | NGFS + PMM + Heap OK", COLOR_LIGHT_BLUE);
+    print_at(base + 2, 0, "CR0 = 0x", COLOR_WHITE_ON_BLACK);
+    print_hex32(base + 2, 8, cr0, COLOR_LIGHT_BLUE);
+    print_at(base + 2, 18, "  (PG=1, PE=1) | NGFS + PMM + Heap OK", COLOR_LIGHT_BLUE);
 
     /* ============================================================
-     *  RING 3 USER MODE DEMO
+     *  RING 3 USER MODE
      *  Install full GDT (user segments + TSS), set up the int 0x80
      *  syscall gate, then iret into a user-mode program that can
      *  only talk to the kernel through system calls.
      * ============================================================ */
-    print_at(17, 4, "USER SHELL (ring3, preemptive with bg process) - type help", COLOR_CYAN_ON_BLACK);
+    print_at(base + 3, 0, "USER SHELL (ring3, preemptive with bg process) - type help",
+             COLOR_CYAN_ON_BLACK);
 
     gdt_install();                       /* kernel + user segments + TSS */
     sched_init();                        /* IDT + PIC remap + PIT @ 100Hz FIRST */
@@ -372,7 +472,9 @@ void kernel_main(void)
 
     /* Boot-time demo: pre-feed commands so the shell shows real commands
      * executing even without physical keyboard input. */
-    keyboard_inject("write HELLO.TXT ngfs file i\/o rocks\ncat HELLO.TXT\n");
+    keyboard_inject("write HELLO.TXT ngfs file i/o rocks\ncat HELLO.TXT\nuname\n");
+
+    term_set_origin(base + 4);           /* 终端模型从这里往下排 */
 
     process_sched_start();               /* iret ring3 + timer preemption; never returns */
 
@@ -386,11 +488,15 @@ void kernel_main(void)
  *  handles \n (newline) and \b (backspace) so the shell can do line
  *  editing.  SYS_PRINT writes a whole string through the same cursor.
  * ------------------------------------------------------------ */
-#define TERM_ROW_START 18
+static int TERM_ROW_START = 18;   /* 由 term_set_origin() 在引导页之后设定 */
 #define TERM_ROW_END   24
 #define TERM_COL_START 2
+static void term_set_origin(int row)
+{
+    TERM_ROW_START = row;
+    term_row = row;
+}
 #define TERM_COLS      76
-static int term_row = TERM_ROW_START;
 static int term_col = TERM_COL_START;
 
 static void term_scroll(void)
@@ -470,3 +576,4 @@ void kernel_boot_tasks(void)
 
     for (;;) { __asm__ volatile ("hlt"); }
 }
+

@@ -8,6 +8,7 @@
 #include "process.h"
 #include "keyboard.h"
 #include "fs.h"
+#include "version.h"
 
 /* Print callback provided by the kernel (VGA output). */
 static print_fn kprint = 0;
@@ -133,19 +134,28 @@ static unsigned int sys_exec(const char *cmd, unsigned int len)
 
     if (str_eq(cmd, "help", len)) {
         static const char s[] =
-            "\nCommands: help  ls  cat <file>  write <file> <text>\n"
-            "          ver  echo <text>  whoami\n";
+            "\nCommands: help  uname  ver  whoami  ls  cat <file>\n"
+            "          write <file> <text>  echo <text>\n";
+        kprint(s, sizeof(s) - 1);
+        return 1;
+    }
+    /* Build 013: `uname` / `uname -s` 输出产品名 "kuiheng"（不是厂牌）。 */
+    if (str_eq(cmd, "uname", len) ||
+        (len >= 4 && cmd[0]=='u' && cmd[1]=='n' && cmd[2]=='a' && cmd[3]=='m' &&
+         len >= 5 && cmd[4]==' ')) {
+        static const char s[] = KH_SYSNAME "\n";
         kprint(s, sizeof(s) - 1);
         return 1;
     }
     if (str_eq(cmd, "ver", len)) {
         static const char s[] =
-            "\nnightglean OS - Build 012 - ring3 shell + NGFS file commands\n";
+            "\n" KH_PRODUCT_CJK " " KH_PRODUCT_ASCII " " KH_VERSION
+            " - Build 013 - ring3 shell + NGFS file commands\n";
         kprint(s, sizeof(s) - 1);
         return 1;
     }
     if (str_eq(cmd, "whoami", len)) {
-        static const char s[] = "\nuser@nightglean (uid 1000, ring 3)\n";
+        static const char s[] = "\nuser@" KH_SYSNAME " (uid 1000, ring 3)\n";
         kprint(s, sizeof(s) - 1);
         return 1;
     }

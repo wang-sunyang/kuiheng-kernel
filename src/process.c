@@ -1,5 +1,5 @@
 /* ============================================================
- *  nightglean kernel - Processes with independent address spaces
+ *  夔衡 Kuiheng - Processes with independent address spaces
  *  Build 010: Preemptive multi-process scheduling
  *
  *  Each process owns a page directory (CR3), a private data page,

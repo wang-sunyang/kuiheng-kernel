@@ -1,5 +1,5 @@
 /* ============================================================
- *  nightglean kernel - Physical Memory Manager interface
+ *  夔衡 Kuiheng - Physical Memory Manager interface
  *  Build 004
  * ============================================================ */
 #ifndef NG_PMM_H

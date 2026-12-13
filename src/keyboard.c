@@ -1,5 +1,5 @@
 /* ============================================================
- *  nightglean kernel - PS/2 keyboard driver
+ *  夔衡 Kuiheng - PS/2 keyboard driver
  *  Build 011: Interactive user-mode shell
  *
  *  IRQ1 fires on each key event.  We read the raw scancode from

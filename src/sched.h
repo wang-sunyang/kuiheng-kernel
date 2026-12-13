@@ -1,5 +1,5 @@
 /* ============================================================
- *  nightglean kernel - Scheduler / Multitasking interface
+ *  夔衡 Kuiheng - Scheduler / Multitasking interface
  *  Build 005
  * ============================================================ */
 #ifndef NG_SCHED_H

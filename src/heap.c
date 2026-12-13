@@ -1,5 +1,5 @@
 /* ============================================================
- *  nightglean kernel - Kernel heap (kmalloc / kfree)
+ *  夔衡 Kuiheng - Kernel heap (kmalloc / kfree)
  *  Build 004
  *
  *  Simple first-fit allocator built on top of PMM pages.

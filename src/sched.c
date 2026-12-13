@@ -1,5 +1,5 @@
 /* ============================================================
- *  nightglean kernel - Scheduler / Multitasking
+ *  夔衡 Kuiheng - Scheduler / Multitasking
  *  Build 005
  *
  *  - IDT with 256 entries, IRQ0 -> timer_isr via irq0_stub

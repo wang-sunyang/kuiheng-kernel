@@ -1,5 +1,5 @@
 /* ============================================================
- *  nightglean kernel - System call interface
+ *  夔衡 Kuiheng - System call interface
  *  Build 008: Process isolation + syscall argument validation
  *
  *  User <-> kernel ABI:

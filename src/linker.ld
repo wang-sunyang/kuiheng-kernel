@@ -1,5 +1,5 @@
 /* ============================================================
- *  nightglean kernel - linker script
+ *  夔衡 Kuiheng - linker script
  *  Build 004: Export _kernel_end for the PMM
  * ============================================================ */
 

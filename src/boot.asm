@@ -1,5 +1,5 @@
 ; ============================================================
-;  nightglean kernel - Stage 1 Bootloader
+;  夔衡 Kuiheng - Stage 1 Bootloader
 ;  Build 002: Real Mode -> 32-bit Protected Mode
 ;
 ;  BIOS loads this 512-byte sector to 0x7C00 and jumps here.
@@ -166,7 +166,7 @@ gdt_descriptor:
 ; --- 数据区 ---
 boot_drive     db 0x00             ; BIOS 传入的启动驱动号
 
-msg_loading    db "Loading nightglean kernel...", 0
+msg_loading    db "Loading Kuiheng kernel...", 0
 msg_ok         db " OK", 13, 10, 0
 msg_disk_error db "DISK READ FAILED!", 0
 
