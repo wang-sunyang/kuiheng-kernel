@@ -32,6 +32,7 @@ KBD_O      := $(BUILD)/keyboard.o
 SYSCALL_C_O:= $(BUILD)/syscall.o
 GFX_O      := $(BUILD)/gfx.o
 GFXFONT_O  := $(BUILD)/gfxfont.o
+TXTFONT_O  := $(BUILD)/txtfont.o
 KERNEL_ELF := $(BUILD)/kernel.elf
 KERNEL_BIN := $(BUILD)/kernel.bin
 IMG        := $(BUILD)/kuiheng.img
@@ -59,7 +60,7 @@ LDFLAGS := -m elf_i386 -T src/linker.ld --nostdlib -no-pie
 # 地址（0x10300）与用户字符串页依赖已有 OBJS 顺序，插队会再次把它挤出
 # 用户可执行页。0007 只加这两个只读对象。
 OBJS   := $(ENTRY_O) $(INTR_O) $(SYSCALL_O) $(KERNEL_O) $(PMM_O) $(HEAP_O) $(SCHED_O) $(FS_O) $(GDT_O) $(PROCESS_O) $(KBD_O) $(SYSCALL_C_O) \
-          $(GFX_O) $(GFXFONT_O)
+          $(GFX_O) $(GFXFONT_O) $(TXTFONT_O)
 
 .PHONY: all run clean release run-release
 
@@ -84,7 +85,7 @@ $(SYSCALL_O): src/syscall_asm.asm | $(BUILD)
 	$(NASM) -f elf32 $< -o $@
 	@echo "[4/10] 系统调用汇编已编译"
 
-$(KERNEL_O): src/kernel.c src/version.h src/gfx.h src/pmm.h src/heap.h src/sched.h src/fs.h src/gdt.h src/syscall.h | $(BUILD)
+$(KERNEL_O): src/kernel.c src/version.h src/gfx.h src/txtfont.h src/pmm.h src/heap.h src/sched.h src/fs.h src/gdt.h src/syscall.h | $(BUILD)
 	$(CC) $(CFLAGS) -c $< -o $@
 	@echo "[5/10] kernel.c 已编译"
 
@@ -127,6 +128,10 @@ $(GFX_O): src/gfx.c src/gfx.h src/gfxfont.h | $(BUILD)
 $(GFXFONT_O): src/gfxfont.c src/gfxfont.h | $(BUILD)
 	$(CC) $(CFLAGS) -c $< -o $@
 	@echo "[12/12] gfxfont.c 已编译"
+
+$(TXTFONT_O): src/txtfont.c src/txtfont.h src/txtfont_glyphs.h | $(BUILD)
+	$(CC) $(CFLAGS) -c $< -o $@
+	@echo "[12/12] txtfont.c 已编译"
 
 $(KERNEL_ELF): $(OBJS) src/linker.ld
 	$(LD) $(LDFLAGS) -o $@ $(OBJS)

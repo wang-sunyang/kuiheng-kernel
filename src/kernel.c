@@ -18,6 +18,7 @@
 #include "keyboard.h"
 #include "version.h"
 #include "gfx.h"
+#include "txtfont.h"
 
 /* VGA text buffer pointer */
 static volatile unsigned short *vga = (volatile unsigned short *)0xB8000;
@@ -316,6 +317,17 @@ static void task_gamma(void)
 /* 开发版一行：产品 + 版本 —— 内核署名 */
 #define KH_BANNER_DEV_LINE  "夔衡 Kuiheng " KH_VERSION " — a nightglean kernel"
 
+/* 0012：文本模式字库槽位（0x01..0x05）的单字节写法。
+ * 串口照旧发上面那份 UTF-8 原文；屏幕改用这串，把「夔衡」从 UTF-8
+ * 乱码格换成本地烧出来的 16x16 点阵（一个汉字占两个字符格）。 */
+#define KH_CELLS_KUIHENG    "\001\002\003\004"      /* 夔 衡 */
+#define KH_CELL_DASH        "\005"                     /* — */
+
+#define KH_BANNER_DEV_CELLS \
+    KH_CELLS_KUIHENG " Kuiheng " KH_VERSION " " KH_CELL_DASH " a nightglean kernel"
+#define KH_BANNER_PRODUCT_CELLS \
+    KH_CELLS_KUIHENG " Kuiheng " KH_VERSION
+
 /* --- COM1 (0x3F8) 串口：不需要字体的引导页出口 --- */
 static inline void serial_outb(unsigned short port, unsigned char v)
 {
@@ -357,6 +369,9 @@ static int kh_banner(void)
      * VGA 文本模式没有「夔」字形、只能出 CP437 乱码格，所以这一版
      * 改成自绘图：切 13h -> 画 -> 停留 3s（可按键跳过）-> 恢复 03h。
      * 文本模式兜底路径仍在（dev 版走 #else 分支，原样未动）。 */
+    /* 0012：先烧字库再切 13h —— gfx.c 的 font_save() 在清屏前把整块
+     * 8192 字节 plane 2 存进 RAM，烧在前面的字形就跟着一起存、一起回来。 */
+    kh_text_font_install();
     kh_gfx_banner();
 
     serial_putln("nightglean presents");
@@ -366,10 +381,16 @@ static int kh_banner(void)
     serial_putln(KH_SIGNATURE_CJK);
     serial_putln(KH_SLOGAN_CJK);
     serial_putln(KH_TAGLINE);
+
+    /* 0012：文本模式兜底 —— 走完 13h 回到 03h 之后，用同一份字库把产品行
+     * 再打一遍。这一行既是文本模式中文可用的现场证据，也证明整套 plane 2
+     * 备份/恢复把自定义字形一起带了回来。 */
+    print_at(4, 0, KH_BANNER_PRODUCT_CELLS, COLOR_GREEN_ON_BLACK);
     return 6;
 #else
     /* --- 开发版：一行 --- */
-    print_at(0, 0, KH_BANNER_DEV_LINE, COLOR_GREEN_ON_BLACK);
+    kh_text_font_install();          /* 0012：烧「夔」「衡」「—」到 plane 2 */
+    print_at(0, 0, KH_BANNER_DEV_CELLS, COLOR_GREEN_ON_BLACK);
     print_at(1, 0, "================================================================================", COLOR_CYAN_ON_BLACK);
 
     serial_putln(KH_BANNER_DEV_LINE);
