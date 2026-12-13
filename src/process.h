@@ -38,6 +38,10 @@ unsigned int process_timer_tick(unsigned int current_esp);
 /* 1 while user processes are being preemptively scheduled. */
 extern int process_mode;
 
+/* R6: 调度状态行写在 VGA 的哪一行（由 kernel_main 按引导页高度指定）。
+ * 只影响显示位置，不影响调度。 */
+void process_set_stats_row(int row);
+
 /* ============================================================
  *  Build 013: 用户态崩溃隔离
  *  异常处理程序（#PF / #GP / ...）把完整中断帧交给

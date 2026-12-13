@@ -167,7 +167,25 @@ void process_init(void)
     }
 }
 
-/* Display per-process scheduling statistics (proof of preemption). */
+/* Display per-process scheduling statistics (proof of preemption).
+ * R6: 这行原来写死在 VGA 第 16 行，而终端窗口是 base+4..24 —— 第 16 行
+ * 在窗口正中间，于是 100Hz 的状态刷新把 shell 的回显反复擦掉
+ * （实测 "shell GETPID=1" 被打成 "shSHELL=proc0 ... ur245t_pr"）。
+ * 现在改成由 kernel.c 指定一行"窗口之外的专用状态行"，并把整行补空格，
+ * 避免数字变短时留下旧字符。 */
+static int stats_row = 16;
+void process_set_stats_row(int row) { stats_row = row; }
+
+static int u2s(char *d, unsigned int v)
+{
+    char tmp[12];
+    int k = 0, n = 0;
+    if (!v) tmp[k++] = '0';
+    while (v) { tmp[k++] = (char)('0' + (v % 10u)); v /= 10u; }
+    while (k) d[n++] = tmp[--k];
+    return n;
+}
+
 static void show_stats(int active)
 {
     /* Read each process's PRIVATE counter (virtual 0x40001 mapped to a
@@ -176,14 +194,19 @@ static void show_stats(int active)
     unsigned int ca = spaces[0].alive ? (unsigned char)process_private_page(0)[1] : 0;
     unsigned int cb = spaces[1].alive ? (unsigned char)process_private_page(1)[1] : 0;
 
-    /* Rows 18+ are owned by the shell terminal.  Keep the scheduler status
-     * to a single line (row 16) so it doesn't fight with the shell cursor. */
-    puts_at(16, 4, "SHELL=proc0  BG=proc1  bg_counter=", 0x0B);
-    putdec(16, 40, cb, 0x0E);
-    puts_at(16, 47, "  sw=", 0x0B);
-    putdec(16, 51, spaces[0].switches, 0x0E);
-    putc(16, 54, '/', 0x0B);
-    putdec(16, 55, spaces[1].switches, 0x0E);
+    char line[80];
+    int n = 0;
+    const char *p = "SHELL=proc0  BG=proc1  bg_counter=";
+    while (*p && n < 66) line[n++] = *p++;
+    n += u2s(line + n, cb);
+    p = "  sw=";
+    while (*p && n < 70) line[n++] = *p++;
+    n += u2s(line + n, spaces[0].switches);
+    if (n < 74) line[n++] = '/';
+    n += u2s(line + n, spaces[1].switches);
+    while (n < 72) line[n++] = ' ';          /* 补齐，盖掉上一帧的残留 */
+    line[n] = 0;
+    puts_at(stats_row, 4, line, 0x0B);
     (void)ca; (void)active;
 }
 

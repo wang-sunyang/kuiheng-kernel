@@ -476,7 +476,11 @@ void kernel_main(void)
      * executing even without physical keyboard input. */
     keyboard_inject("write HELLO.TXT ngfs file i/o rocks\ncat HELLO.TXT\nuname\n");
 
-    term_set_origin(base + 4);           /* 终端模型从这里往下排 */
+    /* R6: 调度状态行单独占一行，终端窗口从它下面开始 ——
+     * 原来状态行写死在 16 行、而终端窗口横跨 16 行，100Hz 的刷新会把
+     * shell 回显擦掉。现在两者不再重叠。 */
+    process_set_stats_row(base + 4);
+    term_set_origin(base + 5);           /* 终端模型从这里往下排 */
 
     process_sched_start();               /* iret ring3 + timer preemption; never returns */
 
