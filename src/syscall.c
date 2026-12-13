@@ -6,11 +6,59 @@
 #include "gdt.h"
 #include "sched.h"
 #include "process.h"
+#include "keyboard.h"
 
 /* Print callback provided by the kernel (VGA output). */
 static print_fn kprint = 0;
+static putc_fn  kputc  = 0;
 
 void syscall_set_print(print_fn fn) { kprint = fn; }
+void syscall_set_putc(putc_fn fn)  { kputc = fn; }
+
+/* --- tiny command interpreter for the user shell (Build 011) --- */
+static int str_eq(const char *a, const char *b, unsigned int n)
+{
+    for (unsigned int i = 0; i < n; i++) {
+        if (a[i] != b[i]) return 0;
+        if (!b[i]) return 0;
+    }
+    return b[n] == 0;
+}
+
+static unsigned int sys_exec(const char *cmd, unsigned int len)
+{
+    if (!kprint) return 0;
+
+    if (str_eq(cmd, "help", len)) {
+        static const char s[] =
+            "\nCommands: help  ver  echo <text>  whoami\n";
+        kprint(s, sizeof(s) - 1);
+        return 1;
+    }
+    if (str_eq(cmd, "ver", len)) {
+        static const char s[] =
+            "\nnightglean OS - Build 011 - ring3 shell + preemptive multitasking\n";
+        kprint(s, sizeof(s) - 1);
+        return 1;
+    }
+    if (str_eq(cmd, "whoami", len)) {
+        static const char s[] = "\nuser@nightglean (uid 1000, ring 3)\n";
+        kprint(s, sizeof(s) - 1);
+        return 1;
+    }
+    if (len >= 5 && cmd[0]=='e' && cmd[1]=='c' && cmd[2]=='h' && cmd[3]=='o' && cmd[4]==' ') {
+        kprint("\n", 1);
+        kprint(cmd + 5, len - 5);
+        kprint("\n", 1);
+        return 1;
+    }
+    if (len > 0) {
+        static const char s[] = "\nUnknown command. Type 'help'.\n";
+        kprint(s, sizeof(s) - 1);
+        return 0;
+    }
+    return 0;
+}
 
 /* sched.c provides the IDT gate installer */
 /* Assembly-provided helpers (in syscall_asm.asm) */
@@ -66,6 +114,19 @@ unsigned int syscall_dispatch(unsigned int num, unsigned int a,
 
     case SYS_GETPID:
         return (unsigned int)current_task;
+
+    case SYS_GETC:
+        /* Non-blocking: returns 0 when no key is pending. */
+        return (unsigned char)keyboard_getc();
+
+    case SYS_PUTC:
+        /* EBX holds the character VALUE (not a pointer). Terminal-aware. */
+        if (kputc) kputc((char)(a & 0xFF));
+        return 1;
+
+    case SYS_EXEC:
+        /* Kernel-side command interpreter (the shell hands us the line). */
+        return sys_exec((const char *)a, b);
 
     case SYS_EXIT:
         /* The assembly stub handles the actual ring3->ring0 return.

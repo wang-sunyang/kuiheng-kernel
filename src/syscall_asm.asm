@@ -77,12 +77,84 @@ syscall_stub:
 ;  user_program - the actual ring 3 demo, written in assembly.
 ;  It only asks the kernel for services via int 0x80.
 ; ------------------------------------------------------------
+; ------------------------------------------------------------
+;  shell_program - interactive ring-3 shell (Build 011, process 0).
+;  Reads keys via SYS_GETC, echoes via SYS_PUTC, buffers a line,
+;  and calls SYS_EXEC on Enter.  Never exits; timer preempts it.
+; ------------------------------------------------------------
+global shell_program
+shell_program:
+    ; Print initial prompt "nightglean> "
+    mov eax, 0                      ; SYS_PRINT
+    mov ebx, prompt
+    mov ecx, prompt_len
+    int 0x80
+    xor edx, edx                    ; edx = line length
+
+.shell_loop:
+    mov eax, 3                      ; SYS_GETC
+    int 0x80
+    test al, al
+    jz .shell_loop                  ; no key -> keep polling
+
+    cmp al, 0x0A                    ; Enter?
+    je .execute
+
+    cmp al, 0x08                    ; Backspace?
+    je .backspace
+
+    ; Normal printable char: append to buffer + echo
+    cmp edx, 63
+    jae .shell_loop                 ; buffer full
+    mov bl, al                      ; SAVE char before clobbering EAX
+    mov [cmdline + edx], al
+    inc edx
+    mov eax, 4                      ; SYS_PUTC
+    ; ebx low byte already holds the char (high bytes: set to 0)
+    and ebx, 0xFF
+    int 0x80
+    jmp .shell_loop
+
+.backspace:
+    test edx, edx
+    jz .shell_loop
+    dec edx
+    mov eax, 4                      ; SYS_PUTC '\b'
+    mov ebx, 8
+    int 0x80
+    jmp .shell_loop
+
+.execute:
+    ; Echo newline first
+    mov eax, 4
+    mov ebx, 10
+    int 0x80
+    ; SYS_EXEC(cmdline, edx)
+    mov eax, 5
+    mov ebx, cmdline
+    mov ecx, edx
+    int 0x80
+    ; Reset line + print prompt
+    xor edx, edx
+    mov eax, 0                      ; SYS_PRINT
+    mov ebx, prompt
+    mov ecx, prompt_len
+    int 0x80
+    jmp .shell_loop
+
+; ------------------------------------------------------------
+;  user_program - ring-3 background task (Build 010, process 1).
+;  Increments its private-page counter forever; proves preemption.
+; ------------------------------------------------------------
 user_program:
-    ; Build 010: each process runs FOREVER, incrementing a counter in its
-    ; OWN private page (virtual 0x40000 -> different physical per CR3).
-    ; The PIT timer (IF=1) preempts us and switches to the other process.
-    ; The kernel displays both counters: both growing => real preemption.
 .loop:
     inc byte [0x40001]              ; bump this process's private counter
     jmp .loop                       ; never exits; timer does the switching
+
+section .rodata
+prompt:      db "nightglean> ", 0
+prompt_len:  equ 12
+; Line buffer lives in .rodata (linked into a U/S=1 RW user page) so ring3
+; can write it.  Must NOT be .bss (that lands in supervisor-only kernel .bss).
+cmdline:     times 64 db 0
 

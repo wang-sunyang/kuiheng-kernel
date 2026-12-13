@@ -6,9 +6,9 @@
 
 A next-generation OS kernel, built from the very first line of assembly.
 
-[![Build 010](docs/build-010-screenshot.png)](docs/build-010-screenshot.png)
+[![Build 011](docs/build-011-screenshot.png)](docs/build-011-screenshot.png)
 
-*Build 010 running in QEMU — preemptive multi-process scheduler. The PIT timer (100Hz) preempts ring-3 processes, round-robins CR3, and both private counters grow with balanced switch counts.*
+*Build 011 running in QEMU — an interactive ring-3 shell (`help`, `echo`, `ver`, `whoami`) driven by a PS/2 keyboard driver via IRQ1, coexisting with a preempted background process.*
 
 ## Status
 
@@ -25,6 +25,7 @@ A next-generation OS kernel, built from the very first line of assembly.
 - [x] Process isolation — U/S paging (kernel pages supervisor-only) + syscall argument validation
 - [x] Multi-process — independent CR3 page directories, same virtual address → different physical data
 - [x] Preemptive process scheduling — PIT timer preempts ring 3, saves/restores CR3 + register frames, round-robin
+- [x] Interactive shell — PS/2 keyboard (IRQ1), ring3 line editor, `help`/`echo`/`ver`/`whoami` commands
 
 ## Quick Start
 
@@ -52,11 +53,14 @@ NGFS (nightglean File System) on 64KB RAM disk:
   delete KERNEL.LOG -> lookup = 0 (0=gone), free = 125
 CR0 = 0x00000011  (PG=1, PE=1) | NGFS + PMM + Heap OK
 
-PREEMPTIVE SCHEDULING (PIT 100Hz, IF=1, ring3 preempted):
-PROC A private[0x40001] = 120   switches = 145
-PROC B private[0x40001] = 117   switches = 146
-active = B  CR3 = 0x0003c000
-SAME code + SAME vaddr 0x40000, DIFFERENT CR3 -> A vs B
+SHELL=proc0  BG=proc1  bg_counter=156  sw=145/146
+USER SHELL (ring3, preemptive with bg process) - type help
+
+nightglean> help
+Commands: help  ver  echo <text>  whoami
+nightglean> echo nightglean ready
+nightglean ready
+nightglean>
   [A] counter: 96       << running
   [B] counter: 96       << running
   [C] counter: 96       << running
@@ -118,6 +122,17 @@ kernel_entry.asm (32-bit) -> kernel.c
   │  - sched_init() (PIC/PIT) runs BEFORE launching user processes.
   │  - Each process loops forever incrementing its own private counter;
   │    both counters grow with balanced switch counts => real preemption.
+  │
+  │  Build 011 INTERACTIVE SHELL:
+  │  - keyboard_init(): IRQ1 gate (vector 33); ISR reads port 0x60 scancode,
+  │    translates set-1 make-codes to ASCII, pushes into a 64-byte ring buffer.
+  │  - irq1_stub enqueues the key and iret-returms WITHOUT rescheduling.
+  │  - New syscalls: SYS_GETC (non-blocking read), SYS_PUTC (terminal-aware
+  │    char echo), SYS_EXEC (kernel-side command interpreter).
+  │  - Process 0 = shell_program: prompt -> read char -> echo -> line buffer
+  │    -> on Enter call SYS_EXEC; supports help/ver/whoami/echo <text>.
+  │  - Process 1 stays as a background counter -> shell coexists with
+  │    preemptive multitasking. Terminal output uses a cursor with \n/\b.
 ```
 
 ## Repository Layout
@@ -137,6 +152,7 @@ nightglean-kernel/
 │   ├── syscall.c / .h     # int 0x80 dispatcher + ring3 launcher
 │   ├── syscall_asm.asm    # Syscall stub + ring3 user program
 │   ├── process.c / .h     # Per-process page directories (CR3 address spaces)
+│   ├── keyboard.c / .h    # PS/2 keyboard driver (IRQ1, scancode -> ASCII)
 │   └── linker.ld          # Linker script (kernel at 0x10000, exports _kernel_end)
 ├── docs/                  # VISION + build screenshots
 ├── Makefile
@@ -163,6 +179,8 @@ nightglean-kernel/
 | Isolation | U/S paging (kernel supervisor-only) + syscall arg validation |
 | Multi-process | Independent CR3 page directories per process |
 | Preemption | PIT timer preempts ring3, save/restore ESP + CR3, round-robin |
+| Keyboard | PS/2 driver, IRQ1, scancode set 1 → ASCII ring buffer |
+| Shell | Interactive ring3 line editor + kernel command interpreter |
 | Test environment | QEMU |
 | Initial architecture | x86 (RISC-V / ARM planned) |
 
@@ -180,6 +198,7 @@ nightglean-kernel/
 | 008 | 2026-12-12 | Process isolation — U/S paging + syscall argument validation |
 | 009 | 2026-12-12 | Multi-process — independent CR3 spaces, same vaddr → different data |
 | 010 | 2026-12-12 | Preemptive process scheduling — PIT preempts ring3, CR3 round-robin |
+| 011 | 2026-12-13 | Interactive shell — keyboard IRQ1, SYS_GETC/PUTC/EXEC, ring3 line editor |
 
 ## Vision
 

@@ -29,4 +29,5 @@
 - [x] Build 008：进程隔离（U/S 分页：内核页 supervisor-only + 系统调用参数校验）
 - [x] Build 009：多进程 + 独立页目录（每进程独立 CR3 地址空间，同虚拟地址不同数据）
 - [x] Build 010：抢占式进程调度（PIT 抢占 ring3，保存/恢复 ESP + CR3，round-robin）
-- [ ] Build 011：用户态 shell / 交互式命令（键盘驱动 + 用户进程响应）
+- [x] Build 011：交互式 shell（PS/2 键盘 IRQ1 + ring3 行编辑 + help/echo/ver/whoami）
+- [ ] Build 012：系统调用扩展（文件操作 syscall：open/read/write，shell 访问 NGFS）

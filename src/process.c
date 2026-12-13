@@ -102,6 +102,7 @@ static unsigned int build_initial_frame(unsigned int stack_top,
 }
 
 extern void user_program(void);
+extern void shell_program(void);
 
 void process_init(void)
 {
@@ -140,9 +141,10 @@ void process_init(void)
         /* Own kernel stack + initial ring3 frame. */
         s->kernel_stack_top = PROC_KERNEL_STACK_BASE +
                               p * PROC_KERNEL_STACK_SIZE + PROC_KERNEL_STACK_SIZE;
-        s->saved_esp = build_initial_frame(s->kernel_stack_top,
-                                           (unsigned int)(unsigned long)user_program,
-                                           PROC_USER_STACK);
+        /* Process 0 = interactive shell; process 1 = background counter. */
+        unsigned int entry = (p == 0) ? (unsigned int)(unsigned long)shell_program
+                                      : (unsigned int)(unsigned long)user_program;
+        s->saved_esp = build_initial_frame(s->kernel_stack_top, entry, PROC_USER_STACK);
         s->switches = 0;
     }
 }
@@ -156,20 +158,15 @@ static void show_stats(int active)
     unsigned int ca = (unsigned char)process_private_page(0)[1];
     unsigned int cb = (unsigned char)process_private_page(1)[1];
 
-    puts_at(18, 4, "PREEMPTIVE SCHEDULING (PIT 100Hz, IF=1, ring3 preempted):", 0x0B);
-    puts_at(19, 4, "PROC A private[0x40001] = ", 0x0A);
-    putdec(19, 31, ca, 0x0E);
-    puts_at(19, 40, "  switches = ", 0x0A);
-    putdec(19, 53, spaces[0].switches, 0x0E);
-    puts_at(20, 4, "PROC B private[0x40001] = ", 0x0B);
-    putdec(20, 31, cb, 0x0E);
-    puts_at(20, 40, "  switches = ", 0x0B);
-    putdec(20, 53, spaces[1].switches, 0x0E);
-    puts_at(21, 4, "active = ", 0x0F);
-    putc(21, 13, 'A' + active, 0x0E);
-    puts_at(21, 15, "  CR3 = 0x", 0x0F);
-    puthex8(21, 25, read_cr3(), 0x09);
-    puts_at(22, 4, "SAME code + SAME vaddr 0x40000, DIFFERENT CR3 -> A vs B", 0x0F);
+    /* Rows 18+ are owned by the shell terminal.  Keep the scheduler status
+     * to a single line (row 16) so it doesn't fight with the shell cursor. */
+    puts_at(16, 4, "SHELL=proc0  BG=proc1  bg_counter=", 0x0B);
+    putdec(16, 40, cb, 0x0E);
+    puts_at(16, 47, "  sw=", 0x0B);
+    putdec(16, 51, spaces[0].switches, 0x0E);
+    putc(16, 54, '/', 0x0B);
+    putdec(16, 55, spaces[1].switches, 0x0E);
+    (void)ca; (void)active;
 }
 
 void process_sched_start(void)

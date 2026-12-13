@@ -84,6 +84,26 @@ start_first_task:
     iret
 
 ; ------------------------------------------------------------
+;  IRQ1 (PS/2 keyboard) handler.
+;  Unlike IRQ0 this does NOT reschedule: it only enqueues the key
+;  and returns to whatever process was interrupted.
+;  DO NOT reload DS/ES (IRET won't restore them for ring3).
+; ------------------------------------------------------------
+extern keyboard_isr
+
+global irq1_stub
+irq1_stub:
+    pushad
+    push eax                        ; keep 16-byte-ish alignment
+    call keyboard_isr
+    pop eax
+    ; EOI to master PIC
+    mov al, 0x20
+    out 0x20, al
+    popad
+    iret
+
+; ------------------------------------------------------------
 ;  Generic exception stub (halts) for unused IDT entries
 ; ------------------------------------------------------------
 global exception_stub

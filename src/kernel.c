@@ -15,6 +15,7 @@
 #include "gdt.h"
 #include "syscall.h"
 #include "process.h"
+#include "keyboard.h"
 
 /* VGA text buffer pointer */
 static volatile unsigned short *vga = (volatile unsigned short *)0xB8000;
@@ -229,6 +230,7 @@ static void show_e820_entries(void)
 
 /* Forward declarations */
 static void syscall_print_fn(const char *str, unsigned int len);
+static void syscall_putc_fn(char ch);
 
 /* ------------------------------------------------------------
  *  Demo tasks: three independent tasks each printing its own
@@ -279,7 +281,7 @@ void kernel_main(void)
     /* --- Header --- */
     print_at(0, 0, "================================================================================", COLOR_CYAN_ON_BLACK);
     print_at(1, 8, "  nightglean kernel", COLOR_GREEN_ON_BLACK);
-    print_at(2, 8, "  Build 010 - PREEMPTIVE MULTI-PROCESS SCHEDULER", COLOR_GREEN_ON_BLACK);
+    print_at(2, 8, "  Build 011 - INTERACTIVE USER SHELL + MULTITASKING", COLOR_GREEN_ON_BLACK);
     print_at(3, 0, "================================================================================", COLOR_CYAN_ON_BLACK);
 
     /* --- Set up the machine --- */
@@ -348,9 +350,9 @@ void kernel_main(void)
 
     /* --- Show current CR0 for verification --- */
     unsigned int cr0 = read_cr0();
-    print_at(16, 4, "CR0 = 0x", COLOR_WHITE_ON_BLACK);
-    print_hex32(16, 12, cr0, COLOR_LIGHT_BLUE);
-    print_at(16, 22, "  (PG=1, PE=1) | NGFS + PMM + Heap OK", COLOR_LIGHT_BLUE);
+    print_at(15, 4, "CR0 = 0x", COLOR_WHITE_ON_BLACK);
+    print_hex32(15, 12, cr0, COLOR_LIGHT_BLUE);
+    print_at(15, 22, "  (PG=1, PE=1) | NGFS + PMM + Heap OK", COLOR_LIGHT_BLUE);
 
     /* ============================================================
      *  RING 3 USER MODE DEMO
@@ -358,13 +360,20 @@ void kernel_main(void)
      *  syscall gate, then iret into a user-mode program that can
      *  only talk to the kernel through system calls.
      * ============================================================ */
-    print_at(18, 4, "PREEMPTIVE MULTI-PROCESS SCHEDULER starting...", COLOR_CYAN_ON_BLACK);
+    print_at(17, 4, "USER SHELL (ring3, preemptive with bg process) - type help", COLOR_CYAN_ON_BLACK);
 
     gdt_install();                       /* kernel + user segments + TSS */
     sched_init();                        /* IDT + PIC remap + PIT @ 100Hz FIRST */
+    keyboard_init();                     /* IRQ1 keyboard -> idt gate 33 */
     syscall_init();                      /* install int 0x80 DPL3 gate AFTER idt_init */
-    syscall_set_print(syscall_print_fn); /* user sys_print -> VGA output */
+    syscall_set_print(syscall_print_fn); /* SYS_PRINT -> terminal */
+    syscall_set_putc(syscall_putc_fn);   /* SYS_PUTC -> terminal (handles \n \b) */
     process_init();                      /* build 2 process PDs + kernel stacks */
+
+    /* Boot-time demo: pre-feed commands so the shell shows real commands
+     * executing even without physical keyboard input. */
+    keyboard_inject("help\necho nightglean ready\n");
+
     process_sched_start();               /* iret ring3 + timer preemption; never returns */
 
     /* unreachable */
@@ -372,18 +381,59 @@ void kernel_main(void)
 }
 
 /* ------------------------------------------------------------
- *  Print callback for SYS_PRINT: render a user-supplied string
- *  on the next line of the "user output" area.
+ *  Terminal model for the user shell (Build 011).
+ *  Shell output occupies rows 18..24 of the screen.  A simple cursor
+ *  handles \n (newline) and \b (backspace) so the shell can do line
+ *  editing.  SYS_PRINT writes a whole string through the same cursor.
  * ------------------------------------------------------------ */
-static int user_print_row = 19;
+#define TERM_ROW_START 18
+#define TERM_ROW_END   24
+#define TERM_COL_START 2
+#define TERM_COLS      76
+static int term_row = TERM_ROW_START;
+static int term_col = TERM_COL_START;
+
+static void term_scroll(void)
+{
+    /* Scroll the terminal window up by one line. */
+    for (int r = TERM_ROW_START; r < TERM_ROW_END; r++) {
+        for (int c = 0; c < 80; c++) {
+            vga[(r) * 80 + c] = vga[(r + 1) * 80 + c];
+        }
+    }
+    /* Clear the last line. */
+    for (int c = 0; c < 80; c++) {
+        vga[TERM_ROW_END * 80 + c] = (COLOR_GREEN_ON_BLACK << 8) | ' ';
+    }
+    term_row = TERM_ROW_END;
+    term_col = TERM_COL_START;
+}
+
+static void syscall_putc_fn(char ch)
+{
+    if (ch == '\n') {
+        term_row++;
+        term_col = TERM_COL_START;
+        if (term_row > TERM_ROW_END) term_scroll();
+        return;
+    }
+    if (ch == '\b') {
+        if (term_col > TERM_COL_START) term_col--;
+        putchar_at(term_row, term_col, ' ', COLOR_GREEN_ON_BLACK);
+        return;
+    }
+    putchar_at(term_row, term_col, ch, COLOR_GREEN_ON_BLACK);
+    term_col++;
+    if (term_col >= TERM_COL_START + TERM_COLS) {
+        term_col = TERM_COL_START;
+        term_row++;
+        if (term_row > TERM_ROW_END) term_scroll();
+    }
+}
+
 static void syscall_print_fn(const char *str, unsigned int len)
 {
-    /* User syscall output goes to the user-output area (rows 19-20),
-     * safely above the task-counter area. One syscall = one line. */
-    for (unsigned int i = 0; i < len && i < 70; i++) {
-        putchar_at(user_print_row, 4 + i, str[i], COLOR_GREEN_ON_BLACK);
-    }
-    user_print_row++;
+    for (unsigned int i = 0; i < len; i++) syscall_putc_fn(str[i]);
 }
 
 /* ------------------------------------------------------------

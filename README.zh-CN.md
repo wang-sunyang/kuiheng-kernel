@@ -6,9 +6,9 @@
 
 🌐 **语言**: [English](README.md) | **简体中文**
 
-[![Build 010](docs/build-010-screenshot.png)](docs/build-010-screenshot.png)
+[![Build 011](docs/build-011-screenshot.png)](docs/build-011-screenshot.png)
 
-*Build 010 在 QEMU 中运行——抢占式多进程调度器。PIT 定时器（100Hz）抢占 ring3 进程，轮转切换 CR3，两个私有计数器持续增长且调度次数均衡。*
+*Build 011 在 QEMU 中运行——交互式 ring3 shell（help/echo/ver/whoami），由 PS/2 键盘驱动经 IRQ1 驱动，与后台进程抢占共存。*
 
 ## 当前状态
 
@@ -25,6 +25,7 @@
 - [x] 进程隔离——U/S 分页（内核页仅 supervisor 可访问）+ 系统调用参数校验
 - [x] 多进程——独立 CR3 页目录，相同虚拟地址映射到不同物理数据
 - [x] 抢占式进程调度——PIT 定时器抢占 ring3，保存/恢复 CR3 + 寄存器帧，轮转调度
+- [x] 交互式 shell——PS/2 键盘（IRQ1）、ring3 行编辑、help/echo/ver/whoami 命令
 
 ## 快速开始
 
@@ -52,11 +53,14 @@ NGFS (nightglean File System) on 64KB RAM disk:
   delete KERNEL.LOG -> lookup = 0 (0=gone), free = 125
 CR0 = 0x00000011  (PG=1, PE=1) | NGFS + PMM + Heap OK
 
-PREEMPTIVE SCHEDULING (PIT 100Hz, IF=1, ring3 preempted):
-PROC A private[0x40001] = 120   switches = 145
-PROC B private[0x40001] = 117   switches = 146
-active = B  CR3 = 0x0003c000
-SAME code + SAME vaddr 0x40000, DIFFERENT CR3 -> A vs B
+SHELL=proc0  BG=proc1  bg_counter=156  sw=145/146
+USER SHELL (ring3, preemptive with bg process) - type help
+
+nightglean> help
+Commands: help  ver  echo <text>  whoami
+nightglean> echo nightglean ready
+nightglean ready
+nightglean>
   [A] counter: 96       << running
   [B] counter: 96       << running
   [C] counter: 96       << running
@@ -116,6 +120,17 @@ kernel_entry.asm (32 位) -> kernel.c
   │  - sched_init()（PIC/PIT）必须在启动用户进程前完成。
   │  - 每个进程永久循环递增自己的私有计数器；两个计数都增长、
   │    调度次数均衡 → 真实抢占。
+  │
+  │  Build 011 交互式 shell：
+  │  - keyboard_init()：IRQ1 门（向量33）；ISR 读 0x60 端口 scancode，
+  │    把 set-1 make code 转成 ASCII，压入 64 字节环形缓冲。
+  │  - irq1_stub 存键后 iret 返回，不触发重调度。
+  │  - 新系统调用：SYS_GETC（非阻塞读键）、SYS_PUTC（终端感知回显）、
+  │    SYS_EXEC（内核侧命令解释器）。
+  │  - 进程0 = shell_program：提示符 → 读字符 → 回显 → 行缓冲 →
+  │    回车调 SYS_EXEC；支持 help/ver/whoami/echo <text>。
+  │  - 进程1 保持后台计数器 → shell 与抢占式多任务共存。
+  │    终端输出用光标处理 \n 和 \b。
 ```
 
 ## 仓库结构
@@ -135,6 +150,7 @@ nightglean-kernel/
 │   ├── syscall.c / .h     # int 0x80 分发器 + ring3 启动器
 │   ├── syscall_asm.asm    # 系统调用桩 + ring3 用户程序
 │   ├── process.c / .h     # 每进程页目录（CR3 地址空间）
+│   ├── keyboard.c / .h    # PS/2 键盘驱动（IRQ1，scancode → ASCII）
 │   └── linker.ld          # 链接脚本（内核位于 0x10000，导出 _kernel_end）
 ├── docs/                  # VISION + 各构建截图
 ├── Makefile
@@ -161,6 +177,8 @@ nightglean-kernel/
 | 隔离 | U/S 分页（内核页仅 supervisor）+ 系统调用参数校验 |
 | 多进程 | 每进程独立 CR3 页目录 |
 | 抢占 | PIT 定时器抢占 ring3，保存/恢复 ESP + CR3，轮转调度 |
+| 键盘 | PS/2 驱动，IRQ1，scancode set 1 → ASCII 环形缓冲 |
+| Shell | 交互式 ring3 行编辑 + 内核命令解释器 |
 | 测试环境 | QEMU |
 | 初始架构 | x86（规划支持 RISC-V / ARM） |
 
@@ -178,6 +196,7 @@ nightglean-kernel/
 | 008 | 2026-12-12 | 进程隔离——U/S 分页 + 系统调用参数校验 |
 | 009 | 2026-12-12 | 多进程——独立 CR3 空间，相同虚拟地址读到不同数据 |
 | 010 | 2026-12-12 | 抢占式进程调度——PIT 抢占 ring3，CR3 轮转 |
+| 011 | 2026-12-13 | 交互式 shell——键盘 IRQ1、SYS_GETC/PUTC/EXEC、ring3 行编辑 |
 
 ## 愿景
 

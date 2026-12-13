@@ -17,6 +17,9 @@
 #define SYS_PRINT   0          /* EBX = char* str, ECX = length */
 #define SYS_GETPID  1          /* returns current task id */
 #define SYS_EXIT    2          /* EBX = exit code - do not return */
+#define SYS_GETC    3          /* returns next keyboard char (0 = none) */
+#define SYS_PUTC    4          /* EBX = char value -> echo one char */
+#define SYS_EXEC    5          /* EBX = char* cmdline, ECX = len -> run command */
 
 /* --- User address-space layout (Build 008 isolation) ---
  * Pages flagged U/S=1 (ring 3 may access), everything else U/S=0.
@@ -44,6 +47,10 @@ unsigned int syscall_dispatch(unsigned int num, unsigned int a,
  * on kernel.c internals. */
 typedef void (*print_fn)(const char *, unsigned int);
 void syscall_set_print(print_fn fn);
+
+/* Single-character output callback (terminal-aware: handles \n and \b). */
+typedef void (*putc_fn)(char);
+void syscall_set_putc(putc_fn fn);
 
 /* The user-mode demo entry (assembly, runs in ring 3). */
 extern void user_program(void);
