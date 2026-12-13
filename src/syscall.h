@@ -20,6 +20,9 @@
 #define SYS_GETC    3          /* returns next keyboard char (0 = none) */
 #define SYS_PUTC    4          /* EBX = char value -> echo one char */
 #define SYS_EXEC    5          /* EBX = char* cmdline, ECX = len -> run command */
+#define SYS_LS      6          /* list NGFS directory (kernel prints) */
+#define SYS_CAT     7          /* EBX = char* name, ECX = namelen -> print file */
+#define SYS_WRITE   8          /* EBX = char* "name text", ECX = len -> write file */
 
 /* --- User address-space layout (Build 008 isolation) ---
  * Pages flagged U/S=1 (ring 3 may access), everything else U/S=0.

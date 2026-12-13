@@ -7,6 +7,7 @@
 #include "sched.h"
 #include "process.h"
 #include "keyboard.h"
+#include "fs.h"
 
 /* Print callback provided by the kernel (VGA output). */
 static print_fn kprint = 0;
@@ -25,19 +26,121 @@ static int str_eq(const char *a, const char *b, unsigned int n)
     return b[n] == 0;
 }
 
+/* Print an NGFS filename (up to FS_FILENAME_LEN chars) then a suffix. */
+static void print_fname(const char *name, unsigned int maxlen)
+{
+    unsigned int n = 0;
+    while (n < maxlen && name[n]) n++;
+    if (kprint) kprint(name, n);
+}
+
+/* Build 012: list NGFS directory contents via the real fs_* API. */
+static void cmd_ls(void)
+{
+    kprint("\n", 1);
+    kprint("  Name         Size  Block\n", 26);
+    kprint("  ----         ----  -----\n", 26);
+    int count = 0;
+    for (int i = 0; i < FS_MAX_FILES; i++) {
+        struct fs_inode *in = fs_get_inode(i);
+        if (in && (in->flags & FS_INODE_USED)) {
+            kprint("  ", 2);
+            print_fname(in->name, FS_FILENAME_LEN);
+            kprint("  ", 2);
+            /* Pad name field for alignment */
+            unsigned int namelen = 0;
+            while (namelen < FS_FILENAME_LEN && in->name[namelen]) namelen++;
+            for (unsigned int p = namelen; p < FS_FILENAME_LEN; p++) kprint(" ", 1);
+            /* size (decimal) */
+            char sz[8]; int n = 0; unsigned int v = in->size;
+            if (!v) sz[n++] = '0';
+            while (v) { sz[n++] = '0' + (v % 10); v /= 10; }
+            for (int k = n - 1; k >= 0; k--) kprint(&sz[k], 1);
+            kprint("     ", 5);
+            char b[8]; int m = 0; v = in->block;
+            if (!v) b[m++] = '0';
+            while (v) { b[m++] = '0' + (v % 10); v /= 10; }
+            for (int k = m - 1; k >= 0; k--) kprint(&b[k], 1);
+            kprint("\n", 1);
+            count++;
+        }
+    }
+    char msg[40];
+    int n = 0; const char *p = "  "; while (*p) msg[n++]=*p++;
+    msg[n++]='0'+count; const char *q=" file(s)\n"; while(*q) msg[n++]=*q++;
+    kprint(msg, n);
+}
+
+/* Build 012: cat a file given its NAME (no command prefix).
+ * Returns 1 on success, 0 on error. */
+static int do_cat(const char *name, unsigned int namelen)
+{
+    char fname[FS_FILENAME_LEN + 1];
+    unsigned int n = namelen < FS_FILENAME_LEN ? namelen : FS_FILENAME_LEN;
+    for (unsigned int i = 0; i < n; i++) fname[i] = name[i];
+    fname[n] = 0;
+
+    int fd = fs_lookup(fname);
+    if (fd < 0) { kprint("\ncat: ", 5); kprint(fname, n); kprint(": No such file\n", 15); return 0; }
+
+    char buf[FS_MAX_FILESIZE + 1];
+    int r = fs_read(fd, buf, FS_MAX_FILESIZE);
+    if (r < 0) { kprint("\ncat: read error\n", 16); return 0; }
+    kprint("\n", 1);
+    kprint(buf, (unsigned int)r);
+    kprint("\n", 1);
+    return 1;
+}
+
+/* Build 012: write "name text" (name, space, text) into NGFS.
+ * Returns 1 on success, 0 on error. */
+static int do_write(const char *rest, unsigned int restlen)
+{
+    /* find the space separating filename and text */
+    unsigned int split = 0;
+    while (split < restlen && rest[split] != ' ') split++;
+    if (split == 0 || split >= restlen) return 0;
+
+    char fname[FS_FILENAME_LEN + 1];
+    unsigned int n = split < FS_FILENAME_LEN ? split : FS_FILENAME_LEN;
+    for (unsigned int i = 0; i < n; i++) fname[i] = rest[i];
+    fname[n] = 0;
+
+    const char *text = rest + split + 1;
+    unsigned int textlen = restlen - split - 1;
+    if (textlen > FS_MAX_FILESIZE) textlen = FS_MAX_FILESIZE;
+
+    int fd = fs_lookup(fname);
+    if (fd < 0) fd = fs_create(fname);
+    if (fd < 0) { kprint("\nwrite: cannot create file\n", 27); return 0; }
+
+    int w = fs_write(fd, text, textlen);
+    if (w < 0) { kprint("\nwrite: error\n", 14); return 0; }
+    kprint("\nWrote ", 7);
+    char num[8]; int k = 0; unsigned int v = (unsigned int)w;
+    if (!v) num[k++]='0';
+    while (v) { num[k++]='0'+(v%10); v/=10; }
+    for (int j = k-1; j>=0; j--) kprint(&num[j], 1);
+    kprint(" bytes to ", 10);
+    kprint(fname, n);
+    kprint("\n", 1);
+    return 1;
+}
+
 static unsigned int sys_exec(const char *cmd, unsigned int len)
 {
     if (!kprint) return 0;
 
     if (str_eq(cmd, "help", len)) {
         static const char s[] =
-            "\nCommands: help  ver  echo <text>  whoami\n";
+            "\nCommands: help  ls  cat <file>  write <file> <text>\n"
+            "          ver  echo <text>  whoami\n";
         kprint(s, sizeof(s) - 1);
         return 1;
     }
     if (str_eq(cmd, "ver", len)) {
         static const char s[] =
-            "\nnightglean OS - Build 011 - ring3 shell + preemptive multitasking\n";
+            "\nnightglean OS - Build 012 - ring3 shell + NGFS file commands\n";
         kprint(s, sizeof(s) - 1);
         return 1;
     }
@@ -45,6 +148,13 @@ static unsigned int sys_exec(const char *cmd, unsigned int len)
         static const char s[] = "\nuser@nightglean (uid 1000, ring 3)\n";
         kprint(s, sizeof(s) - 1);
         return 1;
+    }
+    if (str_eq(cmd, "ls", len)) { cmd_ls(); return 1; }
+    if (len >= 4 && cmd[0]=='c' && cmd[1]=='a' && cmd[2]=='t' && cmd[3]==' ') {
+        return do_cat(cmd + 4, len - 4);
+    }
+    if (len >= 6 && cmd[0]=='w' && cmd[1]=='r' && cmd[2]=='i' && cmd[3]=='t' && cmd[4]=='e' && cmd[5]==' ') {
+        return do_write(cmd + 6, len - 6);
     }
     if (len >= 5 && cmd[0]=='e' && cmd[1]=='c' && cmd[2]=='h' && cmd[3]=='o' && cmd[4]==' ') {
         kprint("\n", 1);
@@ -126,7 +236,23 @@ unsigned int syscall_dispatch(unsigned int num, unsigned int a,
 
     case SYS_EXEC:
         /* Kernel-side command interpreter (the shell hands us the line). */
+        if (!syscall_valid_user_range(a, b)) return 0xFFFFFFFEu;
         return sys_exec((const char *)a, b);
+
+    case SYS_LS:
+        /* List NGFS directory (kernel prints directly). */
+        cmd_ls();
+        return 1;
+
+    case SYS_CAT:
+        /* EBX = user filename, ECX = namelen. */
+        if (!syscall_valid_user_range(a, b)) return 0xFFFFFFFEu;
+        return do_cat((const char *)a, b);
+
+    case SYS_WRITE:
+        /* EBX = user "name text" buffer, ECX = len. */
+        if (!syscall_valid_user_range(a, b)) return 0xFFFFFFFEu;
+        return do_write((const char *)a, b);
 
     case SYS_EXIT:
         /* The assembly stub handles the actual ring3->ring0 return.

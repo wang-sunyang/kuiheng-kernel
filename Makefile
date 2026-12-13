@@ -99,7 +99,7 @@ $(KERNEL_BIN): $(KERNEL_ELF)
 
 $(IMG): $(BOOT_BIN) $(KERNEL_BIN)
 	cat $(BOOT_BIN) $(KERNEL_BIN) > $@
-	truncate -s 20480 $@
+	truncate -s 25600 $@
 	@echo "✅ 镜像生成: $@ ($$(stat -c%s $@) 字节)"
 
 run: $(IMG)

@@ -6,9 +6,9 @@
 
 🌐 **语言**: [English](README.md) | **简体中文**
 
-[![Build 011](docs/build-011-screenshot.png)](docs/build-011-screenshot.png)
+[![Build 012](docs/build-012-screenshot.png)](docs/build-012-screenshot.png)
 
-*Build 011 在 QEMU 中运行——交互式 ring3 shell（help/echo/ver/whoami），由 PS/2 键盘驱动经 IRQ1 驱动，与后台进程抢占共存。*
+*Build 012 在 QEMU 中运行——ring3 shell 现在能操作真实 NGFS 文件：write HELLO.TXT 和 cat HELLO.TXT 通过文件系统完成数据往返。*
 
 ## 当前状态
 
@@ -26,6 +26,7 @@
 - [x] 多进程——独立 CR3 页目录，相同虚拟地址映射到不同物理数据
 - [x] 抢占式进程调度——PIT 定时器抢占 ring3，保存/恢复 CR3 + 寄存器帧，轮转调度
 - [x] 交互式 shell——PS/2 键盘（IRQ1）、ring3 行编辑、help/echo/ver/whoami 命令
+- [x] 文件 I/O 系统调用——shell 的 ls/cat/write 操作真实 NGFS 文件
 
 ## 快速开始
 
@@ -53,13 +54,13 @@ NGFS (nightglean File System) on 64KB RAM disk:
   delete KERNEL.LOG -> lookup = 0 (0=gone), free = 125
 CR0 = 0x00000011  (PG=1, PE=1) | NGFS + PMM + Heap OK
 
-SHELL=proc0  BG=proc1  bg_counter=156  sw=145/146
+SHELL=proc0  BG=proc1  bg_counter=836  sw=144/144
 USER SHELL (ring3, preemptive with bg process) - type help
 
-nightglean> help
-Commands: help  ver  echo <text>  whoami
-nightglean> echo nightglean ready
-nightglean ready
+nightglean> write HELLO.TXT ngfs file i/o rocks
+Wrote 19 bytes to HELLO.TXT
+nightglean> cat HELLO.TXT
+ngfs file i/o rocks
 nightglean>
   [A] counter: 96       << running
   [B] counter: 96       << running
@@ -131,6 +132,15 @@ kernel_entry.asm (32 位) -> kernel.c
   │    回车调 SYS_EXEC；支持 help/ver/whoami/echo <text>。
   │  - 进程1 保持后台计数器 → shell 与抢占式多任务共存。
   │    终端输出用光标处理 \n 和 \b。
+  │
+  │  Build 012 文件 I/O：
+  │  - 新系统调用 SYS_LS / SYS_CAT / SYS_WRITE 封装 NGFS 的 fs_* API；
+  │    用户缓冲区用 syscall_valid_user_range() 校验。
+  │  - shell 命令：ls（列目录）、cat <file>（读）、write <file> <text>
+  │    （创建/覆盖）；write + cat 让真实数据穿过 NGFS 往返。
+  │  - 关键：私有数据页虚拟地址必须在内核 .bss 之上，且不能与内核栈/
+  │    用户栈重叠，否则每进程页表的重映射会别名到内核全局（kputc/kprint）
+  │    → 系统调用静默失败。
 ```
 
 ## 仓库结构
@@ -179,6 +189,7 @@ nightglean-kernel/
 | 抢占 | PIT 定时器抢占 ring3，保存/恢复 ESP + CR3，轮转调度 |
 | 键盘 | PS/2 驱动，IRQ1，scancode set 1 → ASCII 环形缓冲 |
 | Shell | 交互式 ring3 行编辑 + 内核命令解释器 |
+| 文件 I/O 系统调用 | SYS_LS / SYS_CAT / SYS_WRITE 基于 NGFS |
 | 测试环境 | QEMU |
 | 初始架构 | x86（规划支持 RISC-V / ARM） |
 
@@ -197,6 +208,7 @@ nightglean-kernel/
 | 009 | 2026-12-12 | 多进程——独立 CR3 空间，相同虚拟地址读到不同数据 |
 | 010 | 2026-12-12 | 抢占式进程调度——PIT 抢占 ring3，CR3 轮转 |
 | 011 | 2026-12-13 | 交互式 shell——键盘 IRQ1、SYS_GETC/PUTC/EXEC、ring3 行编辑 |
+| 012 | 2026-12-13 | 文件 I/O——SYS_LS/CAT/WRITE，shell 的 ls/cat/write 操作真实 NGFS |
 
 ## 愿景
 

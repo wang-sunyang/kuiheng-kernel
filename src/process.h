@@ -6,7 +6,11 @@
 #define NG_PROCESS_H
 
 #define MAX_PROCESSES          2
-#define PROC_PRIVATE_VADDR     0x40000u
+/* Must be ABOVE kernel .bss (_kernel_end ~0x41000) so remapping this page
+ * in the process PT cannot alias kernel globals (kprint/kputc/etc at 0x40060),
+ * and must NOT overlap kernel stacks (0x80000/0x81000) or user stack (0x94000).
+ * 0x60000 is a safe unused window. */
+#define PROC_PRIVATE_VADDR     0x60000u
 #define PROC_KERNEL_STACK_BASE 0x80000u   /* kernel stacks: 0x80000, 0x81000 */
 #define PROC_KERNEL_STACK_SIZE 0x1000u
 #define PROC_USER_STACK        0x94000u

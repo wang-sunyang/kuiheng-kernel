@@ -6,9 +6,9 @@
 
 A next-generation OS kernel, built from the very first line of assembly.
 
-[![Build 011](docs/build-011-screenshot.png)](docs/build-011-screenshot.png)
+[![Build 012](docs/build-012-screenshot.png)](docs/build-012-screenshot.png)
 
-*Build 011 running in QEMU — an interactive ring-3 shell (`help`, `echo`, `ver`, `whoami`) driven by a PS/2 keyboard driver via IRQ1, coexisting with a preempted background process.*
+*Build 012 running in QEMU — the ring-3 shell now performs real NGFS file I/O: `write HELLO.TXT` and `cat HELLO.TXT` round-trip data through the filesystem.*
 
 ## Status
 
@@ -26,6 +26,7 @@ A next-generation OS kernel, built from the very first line of assembly.
 - [x] Multi-process — independent CR3 page directories, same virtual address → different physical data
 - [x] Preemptive process scheduling — PIT timer preempts ring 3, saves/restores CR3 + register frames, round-robin
 - [x] Interactive shell — PS/2 keyboard (IRQ1), ring3 line editor, `help`/`echo`/`ver`/`whoami` commands
+- [x] File I/O syscalls — shell `ls`/`cat`/`write` operate on real NGFS files
 
 ## Quick Start
 
@@ -53,13 +54,13 @@ NGFS (nightglean File System) on 64KB RAM disk:
   delete KERNEL.LOG -> lookup = 0 (0=gone), free = 125
 CR0 = 0x00000011  (PG=1, PE=1) | NGFS + PMM + Heap OK
 
-SHELL=proc0  BG=proc1  bg_counter=156  sw=145/146
+SHELL=proc0  BG=proc1  bg_counter=836  sw=144/144
 USER SHELL (ring3, preemptive with bg process) - type help
 
-nightglean> help
-Commands: help  ver  echo <text>  whoami
-nightglean> echo nightglean ready
-nightglean ready
+nightglean> write HELLO.TXT ngfs file i/o rocks
+Wrote 19 bytes to HELLO.TXT
+nightglean> cat HELLO.TXT
+ngfs file i/o rocks
 nightglean>
   [A] counter: 96       << running
   [B] counter: 96       << running
@@ -133,6 +134,15 @@ kernel_entry.asm (32-bit) -> kernel.c
   │    -> on Enter call SYS_EXEC; supports help/ver/whoami/echo <text>.
   │  - Process 1 stays as a background counter -> shell coexists with
   │    preemptive multitasking. Terminal output uses a cursor with \n/\b.
+  │
+  │  Build 012 FILE I/O:
+  │  - New syscalls SYS_LS / SYS_CAT / SYS_WRITE wrap the NGFS fs_* API;
+  │    user buffers are validated with syscall_valid_user_range().
+  │  - Shell commands: ls (list dir), cat <file> (read), write <file> <text>
+  │    (create/overwrite).  write+cat round-trips real data through NGFS.
+  │  - CRITICAL: the private data page vaddr must sit ABOVE kernel .bss
+  │    and never overlap kernel stacks/user stack, or the per-process PT
+  │    remap aliases kernel globals (kputc/kprint) -> syscalls silently fail.
 ```
 
 ## Repository Layout
@@ -181,6 +191,7 @@ nightglean-kernel/
 | Preemption | PIT timer preempts ring3, save/restore ESP + CR3, round-robin |
 | Keyboard | PS/2 driver, IRQ1, scancode set 1 → ASCII ring buffer |
 | Shell | Interactive ring3 line editor + kernel command interpreter |
+| File I/O syscalls | SYS_LS / SYS_CAT / SYS_WRITE over NGFS |
 | Test environment | QEMU |
 | Initial architecture | x86 (RISC-V / ARM planned) |
 
@@ -199,6 +210,7 @@ nightglean-kernel/
 | 009 | 2026-12-12 | Multi-process — independent CR3 spaces, same vaddr → different data |
 | 010 | 2026-12-12 | Preemptive process scheduling — PIT preempts ring3, CR3 round-robin |
 | 011 | 2026-12-13 | Interactive shell — keyboard IRQ1, SYS_GETC/PUTC/EXEC, ring3 line editor |
+| 012 | 2026-12-13 | File I/O — SYS_LS/CAT/WRITE, shell `ls`/`cat`/`write` on real NGFS |
 
 ## Vision
 

@@ -30,4 +30,5 @@
 - [x] Build 009：多进程 + 独立页目录（每进程独立 CR3 地址空间，同虚拟地址不同数据）
 - [x] Build 010：抢占式进程调度（PIT 抢占 ring3，保存/恢复 ESP + CR3，round-robin）
 - [x] Build 011：交互式 shell（PS/2 键盘 IRQ1 + ring3 行编辑 + help/echo/ver/whoami）
-- [ ] Build 012：系统调用扩展（文件操作 syscall：open/read/write，shell 访问 NGFS）
+- [x] Build 012：文件 I/O 系统调用（SYS_LS/CAT/WRITE + shell 的 ls/cat/write 操作 NGFS）
+- [ ] Build 013：系统调用参数安全 + 用户程序崩溃隔离（非法 syscall 不拖垮内核）

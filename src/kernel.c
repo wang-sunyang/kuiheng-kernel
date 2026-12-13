@@ -281,7 +281,7 @@ void kernel_main(void)
     /* --- Header --- */
     print_at(0, 0, "================================================================================", COLOR_CYAN_ON_BLACK);
     print_at(1, 8, "  nightglean kernel", COLOR_GREEN_ON_BLACK);
-    print_at(2, 8, "  Build 011 - INTERACTIVE USER SHELL + MULTITASKING", COLOR_GREEN_ON_BLACK);
+    print_at(2, 8, "  Build 012 - SHELL + NGFS FILE COMMANDS", COLOR_GREEN_ON_BLACK);
     print_at(3, 0, "================================================================================", COLOR_CYAN_ON_BLACK);
 
     /* --- Set up the machine --- */
@@ -372,7 +372,7 @@ void kernel_main(void)
 
     /* Boot-time demo: pre-feed commands so the shell shows real commands
      * executing even without physical keyboard input. */
-    keyboard_inject("help\necho nightglean ready\n");
+    keyboard_inject("write HELLO.TXT ngfs file i\/o rocks\ncat HELLO.TXT\n");
 
     process_sched_start();               /* iret ring3 + timer preemption; never returns */
 

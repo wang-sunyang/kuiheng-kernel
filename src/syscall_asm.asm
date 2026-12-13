@@ -148,7 +148,7 @@ shell_program:
 ; ------------------------------------------------------------
 user_program:
 .loop:
-    inc byte [0x40001]              ; bump this process's private counter
+    inc byte [0x60001]              ; bump this process's private counter
     jmp .loop                       ; never exits; timer does the switching
 
 section .rodata
