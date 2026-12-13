@@ -258,25 +258,31 @@ static void kpanic_puts(int row, const char *s, unsigned char color)
     while (*s && col < 80) kvga[row * 80 + col++] = (unsigned short)((color << 8) | (unsigned char)*s++);
 }
 
+/* 8 位十六进制，直接写 VGA 的 (row, col)。只给 panic 用。 */
+static void kpanic_hex(int row, int col, unsigned int v)
+{
+    const char *hex = "0123456789ABCDEF";
+    for (int i = 0; i < 8; i++) {
+        kvga[row * 80 + col++] = (unsigned short)((0x4F << 8) | hex[(v >> (28 - 4 * i)) & 0xF]);
+    }
+}
+
 /* Kernel-mode fault: keep the original panic behaviour (print + halt).
- * We never silently continue on a kernel bug. */
-static void kh_panic(unsigned int vec, unsigned int err, unsigned int eip)
+ * We never silently continue on a kernel bug.
+ *
+ * Build 013 R3：原来只打 vector/err/eip，帧里的 CS 拿不到 —— ring0 出错时
+ * 分不清是内核自己的 bug（cs=0x08）还是例外地从 ring3 漏进来（cs=0x1b）。
+ * 这里只增加输出，不动异常分发、帧布局、调度与启动逻辑。 */
+static void kh_panic(unsigned int vec, unsigned int err, unsigned int eip,
+                     unsigned int cs)
 {
     kpanic_puts(24, "KERNEL PANIC - exception in ring 0, system halted", 0x4F);
     kpanic_puts(23, "vector/err/eip:", 0x4F);
-    const char *hex = "0123456789ABCDEF";
-    int col = 16;
-    for (int i = 0; i < 8; i++) {
-        kvga[23 * 80 + col++] = (unsigned short)((0x4F << 8) | hex[(vec >> (28 - 4 * i)) & 0xF]);
-    }
-    col = 25;
-    for (int i = 0; i < 8; i++) {
-        kvga[23 * 80 + col++] = (unsigned short)((0x4F << 8) | hex[(err >> (28 - 4 * i)) & 0xF]);
-    }
-    col = 34;
-    for (int i = 0; i < 8; i++) {
-        kvga[23 * 80 + col++] = (unsigned short)((0x4F << 8) | hex[(eip >> (28 - 4 * i)) & 0xF]);
-    }
+    kpanic_hex(23, 16, vec);
+    kpanic_hex(23, 25, err);
+    kpanic_hex(23, 34, eip);
+    kpanic_puts(22, "cs:", 0x4F);
+    kpanic_hex(22, 16, cs);
     for (;;) __asm__ volatile ("cli; hlt");
 }
 
@@ -361,7 +367,7 @@ unsigned int exception_isr(unsigned int *frame)
     }
 
     /* 内核态异常 -> 保留 panic 路径 */
-    kh_panic(vec, err, eip);
+    kh_panic(vec, err, eip, cs);
     return 0;   /* unreachable */
 }
 
