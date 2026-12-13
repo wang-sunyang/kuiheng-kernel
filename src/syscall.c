@@ -147,7 +147,7 @@ static unsigned int sys_exec(const char *cmd, unsigned int len)
     /* Build 013: `uname` / `uname -s` 输出产品名 "kuiheng"（不是厂牌）。 */
     if (str_eq(cmd, "uname", len) ||
         (len >= 4 && cmd[0]=='u' && cmd[1]=='n' && cmd[2]=='a' && cmd[3]=='m' &&
-         len >= 5 && cmd[4]==' ')) {
+         len >= 6 && cmd[5]==' ')) {
         static const char s[] = KH_SYSNAME "\n";
         kprint(s, sizeof(s) - 1);
         return 1;
