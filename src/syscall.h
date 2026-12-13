@@ -24,6 +24,25 @@
 #define SYS_CAT     7          /* EBX = char* name, ECX = namelen -> print file */
 #define SYS_WRITE   8          /* EBX = char* "name text", ECX = len -> write file */
 
+/* ============================================================
+ *  Build 013: 统一错误返回
+ *  所有对用户态的错误返回都用 -errno（32 位补码），不再混用
+ *  0xFFFFFFFF / 0xFFFFFFFE 这类魔法值。
+ * ============================================================ */
+#define SYS_EPERM   ((unsigned int)-1)     /* -EPERM    */
+#define SYS_EFAULT  ((unsigned int)-14)    /* -EFAULT   越界/不可访问的用户指针 */
+#define SYS_EINVAL  ((unsigned int)-22)    /* -EINVAL   非法参数 */
+#define SYS_ENOSYS  ((unsigned int)-38)    /* -ENOSYS  未知系统调用号 */
+
+/* 单个参数的长度上限：一轮 syscall 最多搬运一页。 */
+#define SYSCALL_MAX_LEN   0x1000u
+
+/* 一次调用的合法参数区间数上限（防止枚举被滥用）。 */
+#define SYSCALL_MAX_RANGES 8
+
+/* 命令行长度的硬上限（与 syscall_asm.asm 里 `cmdline times 64` 一致）。 */
+#define CMDLINE_MAX       64
+
 /* --- User address-space layout (Build 008 isolation) ---
  * Pages flagged U/S=1 (ring 3 may access), everything else U/S=0.
  * The user demo program is linked at 0x10000, its strings at 0x11000,

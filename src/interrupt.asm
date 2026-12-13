@@ -110,3 +110,95 @@ global exception_stub
 exception_stub:
     hlt
     iret
+
+; ============================================================
+;  Build 013: CPU exception stubs (#DE #DB #BP #OF #BR #UD #NM
+;  #DF #TS #NP #SS #GP #PF #MF #AC #CP).
+;
+;  Ring 3 faults must NOT kill the kernel: exc_common hands the
+;  full frame to exception_isr() (C, in process.c), which kills
+;  the offending process and resumes the next live one.
+;  Ring 0 faults keep the original panic path (exception_isr
+;  halts after printing), so genuine kernel bugs stay visible.
+; ============================================================
+extern exception_isr
+
+%macro EXC_NOERR 1
+global exc_stub_%1
+exc_stub_%1:
+    push dword 0                    ; fake error code
+    push dword %1                   ; vector
+    jmp exc_common
+%endmacro
+
+%macro EXC_ERR 1
+global exc_stub_%1
+exc_stub_%1:
+    push dword %1                   ; vector (CPU already pushed err)
+    jmp exc_common
+%endmacro
+
+; --- vectors 0..31 (error-code-pushing ones flagged) ---
+EXC_NOERR 0                         ; #DE
+EXC_NOERR 1                         ; #DB
+EXC_NOERR 2                         ; NMI
+EXC_NOERR 3                         ; #BP
+EXC_NOERR 4                         ; #OF
+EXC_NOERR 5                         ; #BR
+EXC_NOERR 6                         ; #UD
+EXC_NOERR 7                         ; #NM
+EXC_ERR   8                         ; #DF
+EXC_NOERR 9                         ; coprocessor
+EXC_ERR   10                        ; #TS
+EXC_ERR   11                        ; #NP
+EXC_ERR   12                        ; #SS
+EXC_ERR   13                        ; #GP
+EXC_ERR   14                        ; #PF
+EXC_NOERR 15
+EXC_ERR   16                        ; #MF
+EXC_ERR   17                        ; #AC
+EXC_NOERR 18
+EXC_NOERR 19
+EXC_NOERR 20
+EXC_ERR   21                        ; #CP
+EXC_NOERR 22
+EXC_NOERR 23
+EXC_NOERR 24
+EXC_NOERR 25
+EXC_NOERR 26
+EXC_NOERR 27
+EXC_NOERR 28
+EXC_NOERR 29
+EXC_NOERR 30
+EXC_NOERR 31
+
+; Stack on entry to exc_common (low -> high):
+;   [esp+ 0] vector
+;   [esp+ 4] error code
+;   [esp+ 8] EIP
+;   [esp+12] CS
+;   [esp+16] EFLAGS
+;   [esp+20] user ESP   (only when the fault came from ring 3)
+;   [esp+24] user SS    (only when the fault came from ring 3)
+exc_common:
+    pushad
+    ; after pushad, the frame above sits at esp+32
+    push esp                        ; arg: pointer to the pushad frame
+    call exception_isr
+    add esp, 4                      ; drop argument
+    ; exception_isr never returns 0: it either resumes another
+    ; process (its saved ESP) or halts the machine.
+    mov esp, eax
+    popad
+    add esp, 8                      ; drop vector + error code
+    iret
+
+section .data
+global exc_stub_table
+exc_stub_table:
+%assign v 0
+%rep 32
+    dd exc_stub_ %+ v
+%assign v v+1
+%endrep
+section .text

@@ -466,6 +466,7 @@ void kernel_main(void)
     sched_init();                        /* IDT + PIC remap + PIT @ 100Hz FIRST */
     keyboard_init();                     /* IRQ1 keyboard -> idt gate 33 */
     syscall_init();                      /* install int 0x80 DPL3 gate AFTER idt_init */
+    exc_init();                          /* Build 013: #PF/#GP/... -> 进程隔离 */
     syscall_set_print(syscall_print_fn); /* SYS_PRINT -> terminal */
     syscall_set_putc(syscall_putc_fn);   /* SYS_PUTC -> terminal (handles \n \b) */
     process_init();                      /* build 2 process PDs + kernel stacks */

@@ -24,6 +24,11 @@ struct task {
     int used;
 };
 
+/* Build 013: install vectors 0..31 -> exc_stub_table[] (one stub per CPU
+ * exception) and reload the IDT.  Pure gate wiring: no scheduler, no
+ * startup-order change. */
+void exc_init(void);
+
 /* Install an IDT gate and load the IDT (for the syscall DPL3 gate). */
 void idt_set_gate(int num, unsigned int base, unsigned short sel, unsigned char flags);
 void idt_load(void);

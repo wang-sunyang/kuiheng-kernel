@@ -21,6 +21,10 @@ struct process_space {
     unsigned int kernel_stack_top;                          /* top of this proc's kernel stack */
     unsigned int saved_esp;                                 /* saved ESP (interrupt frame) */
     unsigned int switches;                                  /* times scheduled */
+    int alive;                                              /* Build 013: 0 = killed */
+    unsigned int fault_vec;                                 /* Build 013: last fault */
+    unsigned int fault_err;
+    unsigned int fault_eip;
 };
 
 static struct process_space spaces[MAX_PROCESSES];
@@ -146,6 +150,10 @@ void process_init(void)
                                       : (unsigned int)(unsigned long)user_program;
         s->saved_esp = build_initial_frame(s->kernel_stack_top, entry, PROC_USER_STACK);
         s->switches = 0;
+        s->alive     = 1;
+        s->fault_vec = 0;
+        s->fault_err = 0;
+        s->fault_eip = 0;
     }
 }
 
@@ -155,8 +163,8 @@ static void show_stats(int active)
     /* Read each process's PRIVATE counter (virtual 0x40001 mapped to a
      * different physical page per process).  Both growing => both processes
      * are actually executing the same loop under preemption. */
-    unsigned int ca = (unsigned char)process_private_page(0)[1];
-    unsigned int cb = (unsigned char)process_private_page(1)[1];
+    unsigned int ca = spaces[0].alive ? (unsigned char)process_private_page(0)[1] : 0;
+    unsigned int cb = spaces[1].alive ? (unsigned char)process_private_page(1)[1] : 0;
 
     /* Rows 18+ are owned by the shell terminal.  Keep the scheduler status
      * to a single line (row 16) so it doesn't fight with the shell cursor. */
@@ -211,4 +219,100 @@ char *process_private_page(int idx)
 {
     if (idx < 0 || idx >= MAX_PROCESSES) return 0;
     return (char *)(unsigned long)spaces[idx].private_phys;
+}
+
+/* ============================================================
+ *  Build 013: 用户态崩溃隔离
+ * ============================================================ */
+
+static volatile unsigned short *kvga = (volatile unsigned short *)0xB8000;
+
+static void kpanic_puts(int row, const char *s, unsigned char color)
+{
+    int col = 0;
+    while (*s && col < 80) kvga[row * 80 + col++] = (unsigned short)((color << 8) | (unsigned char)*s++);
+}
+
+/* Kernel-mode fault: keep the original panic behaviour (print + halt).
+ * We never silently continue on a kernel bug. */
+static void kh_panic(unsigned int vec, unsigned int err, unsigned int eip)
+{
+    kpanic_puts(24, "KERNEL PANIC - exception in ring 0, system halted", 0x4F);
+    kpanic_puts(23, "vector/err/eip:", 0x4F);
+    const char *hex = "0123456789ABCDEF";
+    int col = 16;
+    for (int i = 0; i < 8; i++) {
+        kvga[23 * 80 + col++] = (unsigned short)((0x4F << 8) | hex[(vec >> (28 - 4 * i)) & 0xF]);
+    }
+    col = 25;
+    for (int i = 0; i < 8; i++) {
+        kvga[23 * 80 + col++] = (unsigned short)((0x4F << 8) | hex[(err >> (28 - 4 * i)) & 0xF]);
+    }
+    col = 34;
+    for (int i = 0; i < 8; i++) {
+        kvga[23 * 80 + col++] = (unsigned short)((0x4F << 8) | hex[(eip >> (28 - 4 * i)) & 0xF]);
+    }
+    for (;;) __asm__ volatile ("cli; hlt");
+}
+
+unsigned int process_kill_current(unsigned int vec, unsigned int err,
+                                  unsigned int eip)
+{
+    struct process_space *me = &spaces[current_proc];
+    me->alive     = 0;
+    me->fault_vec = vec;
+    me->fault_err = err;
+    me->fault_eip = eip;
+
+    /* 回收资源：私有物理页交还 PMM。内核栈无法在运行时安全释放
+     * （我们可能正站在它上面），这里只标记进程死亡、不再调度。 */
+    if (me->private_phys) {
+        pmm_free_page((void *)(unsigned long)me->private_phys);
+        me->private_phys = 0;
+    }
+
+    /* 选下一个存活进程。 */
+    for (int k = 1; k <= MAX_PROCESSES; k++) {
+        int n = (current_proc + k) % MAX_PROCESSES;
+        if (spaces[n].alive && spaces[n].saved_esp) {
+            current_proc = n;
+            write_cr3((unsigned int)(unsigned long)spaces[n].pd);
+            tss_set_kernel_stack(spaces[n].kernel_stack_top - 16, KERNEL_DS);
+            spaces[n].switches++;
+            show_stats(n);
+            return spaces[n].saved_esp;
+        }
+    }
+
+    /* 所有进程都死了：没有可恢复的上下文。 */
+    kpanic_puts(24, "all user processes died - system idle", 0x4F);
+    for (;;) __asm__ volatile ("cli; hlt");
+    return 0;   /* unreachable */
+}
+
+unsigned int exception_isr(unsigned int *frame)
+{
+    unsigned int vec = frame[8];
+    unsigned int err = frame[9];
+    unsigned int eip = frame[10];
+    unsigned int cs  = frame[11];
+
+    if ((cs & 3) == 3) {
+        /* 用户态崩溃 -> 隔离 */
+        return process_kill_current(vec, err, eip);
+    }
+
+    /* 内核态异常 -> 保留 panic 路径 */
+    kh_panic(vec, err, eip);
+    return 0;   /* unreachable */
+}
+
+int process_inject_fault(int idx)
+{
+    if (idx < 0 || idx >= MAX_PROCESSES) return 0;
+    if (!spaces[idx].alive || !spaces[idx].saved_esp) return 0;
+    /* saved_esp points at EDI; EIP sits 10 dwords above it. */
+    unsigned int *f = (unsigned int *)(unsigned long)spaces[idx].saved_esp;
+    f[10] = 0xDEADBEEF;              /* 未映射地址 -> 用户态 #PF */
+    return 1;
 }
