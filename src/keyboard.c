@@ -28,22 +28,27 @@ static char kb_buffer[KB_BUFFER_SIZE];
 static unsigned int kb_head = 0;
 static unsigned int kb_tail = 0;
 
-/* Scancode set 1 -> lowercase ASCII (unshifted). */
+/* VERIFY-ONLY (not part of the boot-crash fix): 原来的映射是
+ * "linear a..z over 0x1E..0x2C"，跟 PS/2 scancode set 1 完全不符 ——
+ * 真实 set 1 的字母分成三段（q..p = 0x10..0x19, a..l = 0x1E..0x26,
+ * z..m = 0x2C..0x32）。结果：按 s 得到 'b'、按 z 得到 'o'，
+ * 而 q w e r t y u i o p / n m 等键直接返回 0 被丢掉 ——
+ * 真机上除了 a s d f g h j k l 之外几乎打不出字。 */
+static const char set1_map[128] = {
+    /* 0x00 */ 0, 0x1B, '1', '2', '3', '4', '5', '6',
+    /* 0x08 */ '7', '8', '9', '0', '-', '=', '\b', '\t',
+    /* 0x10 */ 'q', 'w', 'e', 'r', 't', 'y', 'u', 'i',
+    /* 0x18 */ 'o', 'p', '[', ']', '\n', 0, 'a', 's',
+    /* 0x20 */ 'd', 'f', 'g', 'h', 'j', 'k', 'l', ';',
+    /* 0x28 */ '\'', '`', 0, '\\', 'z', 'x', 'c', 'v',
+    /* 0x30 */ 'b', 'n', 'm', ',', '.', '/', 0, '*',
+    /* 0x38 */ 0, ' '
+};
+
 static char scancode_to_ascii(unsigned char sc)
 {
-    if (sc >= 0x02 && sc <= 0x0A) return '1' + (sc - 0x02); /* 0x02='1'..0x0A='9' */
-    if (sc == 0x0B) return '0';                              /* 0x0B='0' */
-    if (sc >= 0x1E && sc <= 0x2C) {
-        static const char letters[] = "abcdefghijklmnopqrstuvwxyz";
-        return letters[sc - 0x1E];
-    }
-    if (sc == 0x39) return ' ';      /* space */
-    if (sc == 0x1C) return '\n';     /* enter */
-    if (sc == 0x0E) return '\b';     /* backspace */
-    if (sc == 0x2D) return '-';
-    if (sc == 0x27) return ';';
-    if (sc == 0x35) return '/';
-    return 0;                        /* unsupported key */
+    if (sc >= 128) return 0;
+    return set1_map[sc];
 }
 
 void keyboard_isr(void)
