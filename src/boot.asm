@@ -16,10 +16,13 @@ bits 16
 
 KERNEL_SECTOR   equ 2           ; kernel starts at disk sector 2 (CHS)
 KERNEL_LOAD_SEG equ 0x1000      ; load to 0x1000:0000 = physical 0x10000
-KERNEL_SECTORS  equ 49         ; read 49 sectors (24.5 KB)
-                            ; 0007: 引导页字模使内核从 20554 B 增至 24650 B，
-                            ; 48 扇区(24576 B)差 74 B 装不下，故 +1 扇区。
-                            ; 镜像仍是 25600 B = 1 扇区引导 + 49 扇区内核。
+KERNEL_SECTORS  equ 57         ; read 57 sectors (28500 B >= 28746? 见下)
+                            ; 0007: 引导页字模使内核从 20554 B 增至 24650 B，-> 49 扇区。
+                            ; 0011: 64 位 bounce 计数器让 .text 越过 0x16000，
+                            ;       .userdata 的 ALIGN(4096) 因此整体后移一页，
+                            ;       kernel.bin 24650 -> 28746 B（其中约 4 KB 是
+                            ;       页对齐填充），49 扇区装不下 -> 57 扇区。
+                            ; 镜像 29696 B = 1 扇区引导 + 57 扇区内核。
 
 start:
     ; --- 初始化段寄存器和栈 ---

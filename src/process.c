@@ -55,7 +55,9 @@ static void putc(int row, int col, char c, unsigned char color)
 }
 static void puts_at(int row, int col, const char *s, unsigned char color)
 {
-    while (*s) putc(row, col++, *s++, color);
+    /* 列上限硬裁剪：VGA 文本模式写到第 79 列之后会绕到下一行，
+     * 那会破坏 R6 定下的「状态行独占一行」。 */
+    while (*s && col < 80) putc(row, col++, *s++, color);
 }
 static void putdec(int row, int col, unsigned int v, unsigned char color)
 {
@@ -186,28 +188,56 @@ static int u2s(char *d, unsigned int v)
     return n;
 }
 
+/* 读某个进程私有页里的 64 位计数器（低 32 位 offset 4，高 32 位 offset 8）。
+ * 写方是 ring3 的用户循环，这里在中断/内核上下文读，写方已被抢占，
+ * 高低两半天然是同一时刻的值。 */
+static unsigned long long read_counter(int idx)
+{
+    const volatile unsigned int *p =
+        (const volatile unsigned int *)(process_private_page(idx) + 4);
+    unsigned int hi = p[1];
+    unsigned int lo = p[0];
+    return ((unsigned long long)hi << 32) | lo;
+}
+
+/* 64 位十进制：高半用现有 u2s（32 位），低半固定补 10 位。
+ * 不用 64 位除法，省下几百字节代码（镜像扇区预算很紧）。 */
+static int u2s64(char *d, unsigned long long v)
+{
+    unsigned int hi = (unsigned int)(v >> 32);
+    unsigned int lo = (unsigned int)v;
+    int n;
+    if (!hi) return u2s(d, lo);
+    n = u2s(d, hi);
+    for (int i = 9; i >= 0; i--) { d[n + i] = (char)('0' + (lo % 10u)); lo /= 10u; }
+    return n + 10;
+}
+
 static void show_stats(int active)
 {
-    /* Read each process's PRIVATE counter (virtual 0x40001 mapped to a
+    /* Read each process's PRIVATE counter (virtual 0x60004 mapped to a
      * different physical page per process).  Both growing => both processes
-     * are actually executing the same loop under preemption. */
-    unsigned int ca = spaces[0].alive ? (unsigned char)process_private_page(0)[1] : 0;
-    unsigned int cb = spaces[1].alive ? (unsigned char)process_private_page(1)[1] : 0;
+     * are actually executing the same loop under preemption.
+     * 计数器是 64 位（0x60004 低 / 0x60008 高）。原来按单字节读、用户程序
+     * 也是 inc byte，256 次自增就回绕，屏上跳回 0（32 位也撑不住，实测
+     * 约 42 秒一圈）。 */
+    unsigned long long cb = spaces[1].alive ? read_counter(1) : 0;
 
-    char line[80];
+    char line[96];
     int n = 0;
     const char *p = "SHELL=proc0  BG=proc1  bg_counter=";
     while (*p && n < 66) line[n++] = *p++;
-    n += u2s(line + n, cb);
+    n += u2s64(line + n, cb);
     p = "  sw=";
     while (*p && n < 70) line[n++] = *p++;
     n += u2s(line + n, spaces[0].switches);
     if (n < 74) line[n++] = '/';
     n += u2s(line + n, spaces[1].switches);
+    if (n > 76) n = 76;                      /* 行宽硬上限：第 4 列起最多 76 字 */
     while (n < 72) line[n++] = ' ';          /* 补齐，盖掉上一帧的残留 */
     line[n] = 0;
     puts_at(stats_row, 4, line, 0x0B);
-    (void)ca; (void)active;
+    (void)active;
 }
 
 void process_sched_start(void)

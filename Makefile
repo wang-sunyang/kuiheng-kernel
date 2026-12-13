@@ -137,7 +137,7 @@ $(KERNEL_BIN): $(KERNEL_ELF)
 
 $(IMG): $(BOOT_BIN) $(KERNEL_BIN)
 	cat $(BOOT_BIN) $(KERNEL_BIN) > $@
-	truncate -s 25600 $@
+	truncate -s 29696 $@
 	@echo "✅ 镜像生成: $@ ($$(stat -c%s $@) 字节)"
 
 # 串口单独走 stdio，引导页 UTF-8 原文直接打终端（不依赖 VGA 字体）

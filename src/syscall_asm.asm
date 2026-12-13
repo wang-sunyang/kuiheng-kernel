@@ -148,7 +148,11 @@ shell_program:
 ; ------------------------------------------------------------
 user_program:
 .loop:
-    inc byte [0x60001]              ; bump this process's private counter
+    ; 64 位私有计数器：低 32 位 0x60004，高 32 位 0x60008。
+    ; 原来是 inc byte [0x60001]，256 次自增就回绕，屏上会跳回 0；
+    ; 32 位也不够（实测约 42 秒一圈），所以按 64 位累加。
+    add dword [0x60004], 1
+    adc dword [0x60008], 0
     jmp .loop                       ; never exits; timer does the switching
 
 ; --- Build 013 boot fix: 单独 .userdata 段 ---
