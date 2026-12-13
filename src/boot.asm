@@ -16,7 +16,10 @@ bits 16
 
 KERNEL_SECTOR   equ 2           ; kernel starts at disk sector 2 (CHS)
 KERNEL_LOAD_SEG equ 0x1000      ; load to 0x1000:0000 = physical 0x10000
-KERNEL_SECTORS  equ 48         ; read 48 sectors (24 KB) - covers large kernel
+KERNEL_SECTORS  equ 49         ; read 49 sectors (24.5 KB)
+                            ; 0007: 引导页字模使内核从 20554 B 增至 24650 B，
+                            ; 48 扇区(24576 B)差 74 B 装不下，故 +1 扇区。
+                            ; 镜像仍是 25600 B = 1 扇区引导 + 49 扇区内核。
 
 start:
     ; --- 初始化段寄存器和栈 ---

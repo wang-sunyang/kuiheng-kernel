@@ -17,6 +17,7 @@
 #include "process.h"
 #include "keyboard.h"
 #include "version.h"
+#include "gfx.h"
 
 /* VGA text buffer pointer */
 static volatile unsigned short *vga = (volatile unsigned short *)0xB8000;
@@ -351,12 +352,12 @@ static int kh_banner(void)
     serial_init();
 
 #if KH_BANNER_RELEASE
-    /* --- 发布版：厂牌 -> 空行 -> 产品 -> 内核署名 -> slogan -> tagline --- */
-    print_at(0, 0, "nightglean presents", COLOR_CYAN_ON_BLACK);
-    print_at(2, 0, KH_BANNER_PRODUCT_LINE, COLOR_GREEN_ON_BLACK);
-    print_at(3, 0, KH_SIGNATURE_CJK, COLOR_GREEN_ON_BLACK);
-    print_at(4, 0, KH_SLOGAN_CJK, COLOR_GREEN_ON_BLACK);
-    print_at(5, 0, KH_TAGLINE, COLOR_GREEN_ON_BLACK);
+    /* --- 发布版：图形模式（13h 320x200x256）位图自绘引导页 ---
+     * 文案仍是 version.h 里逐字锁定那一份（见 gfxfont.c 的码位表），
+     * VGA 文本模式没有「夔」字形、只能出 CP437 乱码格，所以这一版
+     * 改成自绘图：切 13h -> 画 -> 停留 3s（可按键跳过）-> 恢复 03h。
+     * 文本模式兜底路径仍在（dev 版走 #else 分支，原样未动）。 */
+    kh_gfx_banner();
 
     serial_putln("nightglean presents");
     serial_putln("");
