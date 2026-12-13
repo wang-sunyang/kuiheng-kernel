@@ -151,9 +151,13 @@ user_program:
     inc byte [0x60001]              ; bump this process's private counter
     jmp .loop                       ; never exits; timer does the switching
 
-section .rodata
+; --- Build 013 boot fix: 单独 .userdata 段 ---
+; 这一段的页由 process.c / syscall.c 按链接器符号 kh_user_data_start/end
+; 标记为 U/S=1 RW，所以位置随内核增长而漂移也不会失效。
+; 不能放 .bss（内核 .bss 是 supervisor-only）也不能放 .rodata（不是页对齐，
+; 会不会被算进用户页全靠运气 —— 本次上机就是栽在这上面）。
+section .userdata
+align 16
 prompt:      db "kuiheng> ", 0          ; 产品名（不是厂牌）
 prompt_len:  equ 9                      ; sizeof("kuiheng> ")-1
-; Line buffer lives in .rodata (linked into a U/S=1 RW user page) so ring3
-; can write it.  Must NOT be .bss (that lands in supervisor-only kernel .bss).
 cmdline:     times 64 db 0

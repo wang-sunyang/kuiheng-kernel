@@ -72,11 +72,21 @@ static void puthex8(int row, int col, unsigned int v, unsigned char color)
 }
 
 /* Virtual pages accessible from ring 3 in every process. */
+/* Build 013 boot fix: ring3 shell 的 prompt/cmdline 放在链接脚本的
+ * .userdata 段里。原来这张表把页号写死成 0x12000，Build 013 的 .text
+ * 一长，字符串就漂到 0x133xx（不在表里）-> ring3 写 cmdline 立刻 #PF。
+ * 改成按链接器符号判定，代码再长也不会踩同一个坑。 */
+extern char kh_user_data_start[], kh_user_data_end[];
 static int is_user_page(unsigned int vaddr)
 {
-    return (vaddr == 0x10000u || vaddr == 0x11000u || vaddr == 0x12000u ||
-            vaddr == 0x93000u || vaddr == 0x94000u ||
-            vaddr == PROC_PRIVATE_VADDR);
+    if (vaddr == 0x10000u || vaddr == 0x11000u || vaddr == 0x12000u ||
+        vaddr == 0x93000u || vaddr == 0x94000u ||
+        vaddr == PROC_PRIVATE_VADDR) {
+        return 1;
+    }
+    unsigned int s = (unsigned int)(unsigned long)kh_user_data_start & ~0xFFFu;
+    unsigned int e = (unsigned int)(unsigned long)kh_user_data_end;
+    return vaddr >= s && vaddr < e;
 }
 
 /* Build an initial ring-3 interrupt frame on a kernel stack so that
@@ -191,13 +201,28 @@ void process_sched_start(void)
     start_first_task(spaces[0].saved_esp);
 }
 
+static void kpanic_puts(int row, const char *s, unsigned char color);
+
 unsigned int process_timer_tick(unsigned int current_esp)
 {
     /* Save the interrupted process's frame. */
     spaces[current_proc].saved_esp = current_esp;
 
-    /* Round-robin to the other process. */
-    int next = (current_proc + 1) % MAX_PROCESSES;
+    /* Build 013 boot fix: 只切到还活着的进程。
+     * 原来是固定 round-robin 到 (current+1)%N，被 #PF 杀掉的进程
+     * 照样会被切过去 —— 实测 killbg 之后同一地址的 #PF 反复刷了
+     * 527 次，进程"死了又活"，隔离形同虚设。这里只做最小改动：
+     * 找下一个 alive 的；找不到（只剩自己）就不切。 */
+    int next = current_proc;
+    for (int k = 1; k <= MAX_PROCESSES; k++) {
+        int n = (current_proc + k) % MAX_PROCESSES;
+        if (spaces[n].alive) { next = n; break; }
+    }
+    if (next == current_proc) {
+        if (spaces[current_proc].alive) return current_esp;  /* 只有自己在跑 */
+        kpanic_puts(24, "no runnable process - system idle", 0x4F);
+        for (;;) __asm__ volatile ("cli; hlt");
+    }
     current_proc = next;
     spaces[next].switches++;
 
@@ -255,6 +280,34 @@ static void kh_panic(unsigned int vec, unsigned int err, unsigned int eip)
     for (;;) __asm__ volatile ("cli; hlt");
 }
 
+/* ============================================================
+ *  Build 013 boot fix: 帧形状对齐（只有真机启动才会暴露的问题）
+ *
+ *  exc_common (interrupt.asm) 的入口帧是：
+ *      [pushad 32B][vector][err][EIP][CS][EFLAGS][userESP][userSS]
+ *  收尾是 `popad; add esp,8; iret`，即 add esp,8 专门吃掉 vector+err。
+ *
+ *  但 spaces[].saved_esp 里存的帧来自 build_initial_frame() 和 irq0_stub，
+ *  形状是 [pushad 32B][EIP][CS][EFLAGS][userESP][userSS]，没有 vector/err。
+ *  实测（Build 013 第一次上机）：ring3 一个 #PF 走 exception_isr ->
+ *  process_kill_current 返回邻居进程的旧帧 -> exc_common 的 iret 把
+ *  EFLAGS 当 EIP、把 userESP 当 CS，在 ring0 里补出 #GP(e=0x4000)
+ *  EIP=0x10131（正是那条 iret），内核 panic —— 隔离变成了自杀。
+ *
+ *  修法：把该帧整体下移 8 字节，空出 [vector][err] 两格，形状就与
+ *  exc_common 的收尾一致；EIP/CS/EFLAGS/ESP/SS 原位不动（正好落在
+ *  新帧的 [10..14]）。下移而不是上移，才不会写出内核栈顶。
+ * ============================================================ */
+static unsigned int frame_to_exc_shape(unsigned int saved_esp,
+                                       unsigned int vec, unsigned int err)
+{
+    unsigned int *f = (unsigned int *)(unsigned long)saved_esp;
+    for (int i = 0; i < 8; i++) f[i - 2] = f[i];   /* pushad 下移 8 字节 */
+    f[6] = vec;                                    /* 新帧 [8] = vector */
+    f[7] = err;                                    /* 新帧 [9] = err    */
+    return saved_esp - 8;
+}
+
 unsigned int process_kill_current(unsigned int vec, unsigned int err,
                                   unsigned int eip)
 {
@@ -280,6 +333,11 @@ unsigned int process_kill_current(unsigned int vec, unsigned int err,
             tss_set_kernel_stack(spaces[n].kernel_stack_top - 16, KERNEL_DS);
             spaces[n].switches++;
             show_stats(n);
+            /* Build 013 boot fix: 见 frame_to_exc_shape() 的注释。
+             * exc_common 的收尾是 popad + add esp,8 + iret，而这里存的
+             * 帧没有 vector/err 两格，直接返回会让 iret 取错 EIP/CS。 */
+            spaces[n].saved_esp = frame_to_exc_shape(spaces[n].saved_esp,
+                                                     vec, err);
             return spaces[n].saved_esp;
         }
     }
@@ -311,8 +369,10 @@ int process_inject_fault(int idx)
 {
     if (idx < 0 || idx >= MAX_PROCESSES) return 0;
     if (!spaces[idx].alive || !spaces[idx].saved_esp) return 0;
-    /* saved_esp points at EDI; EIP sits 10 dwords above it. */
+    /* saved_esp points at EDI: [0..7] = pushad, [8] = EIP, [9] = CS,
+     * [10] = EFLAGS.  Build 013 boot fix: 原来写的是 f[10]，实际改的是
+     * EFLAGS（IF 被清掉，后台进程再也不被抢占），EIP 一点没动。 */
     unsigned int *f = (unsigned int *)(unsigned long)spaces[idx].saved_esp;
-    f[10] = 0xDEADBEEF;              /* 未映射地址 -> 用户态 #PF */
+    f[8] = 0xDEADBEEF;               /* 未映射地址 -> 用户态 #PF */
     return 1;
 }

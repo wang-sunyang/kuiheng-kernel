@@ -230,6 +230,22 @@ static int range_ok(unsigned int base, unsigned int ptr, unsigned int len)
     return (ptr - base) + len <= 0x1000u;
 }
 
+/* Build 013 boot fix: ring3 shell 的 prompt/cmdline 所在页由链接脚本
+ * 的 .userdata 段决定（kh_user_data_start/end），不再写死 0x12000。
+ * 内核代码一长，页号就会变，写死的那份白名单会把 ring3 自己的缓冲区
+ * 判成非法 -> SYS_PRINT 直接 EFAULT、SYS_EXEC 永远拒绝。 */
+extern char kh_user_data_start[], kh_user_data_end[];
+
+static int user_data_ok(unsigned int ptr, unsigned int len)
+{
+    unsigned int s = (unsigned int)(unsigned long)kh_user_data_start & ~0xFFFu;
+    unsigned int e = (unsigned int)(unsigned long)kh_user_data_end;
+    for (unsigned int p = s; p < e; p += 0x1000u) {
+        if (range_ok(p, ptr, len)) return 1;
+    }
+    return 0;
+}
+
 int syscall_valid_user_range(unsigned int ptr, unsigned int len)
 {
     /* Build 013: hard limits first — a syscall may never ask the kernel
@@ -248,7 +264,8 @@ int syscall_valid_user_range(unsigned int ptr, unsigned int len)
         || range_ok(USER_DATA_PAGE,    ptr, len)
         || range_ok(USER_DATA_PAGE2,   ptr, len)
         || range_ok(USER_STACK_BASE,   ptr, len)
-        || range_ok(PROC_PRIVATE_VADDR, ptr, len);
+        || range_ok(PROC_PRIVATE_VADDR, ptr, len)
+        || user_data_ok(ptr, len);          /* Build 013 boot fix */
 }
 
 unsigned int syscall_dispatch(unsigned int num, unsigned int a,
