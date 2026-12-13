@@ -22,6 +22,9 @@ void process_init(void);
 void process_switch(int idx);
 
 unsigned int process_kernel_cr3(void);
+
+/* R4: 当前在跑的进程号（1 起算，0 保留给内核）。只读，不影响调度。 */
+int process_current_pid(void);
 char *process_private_page(int idx);
 
 /* --- Build 010: preemptive scheduling --- */

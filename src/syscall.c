@@ -284,7 +284,12 @@ unsigned int syscall_dispatch(unsigned int num, unsigned int a,
         return b;
 
     case SYS_GETPID:
-        return (unsigned int)current_task;
+        /* R4: 这里原来返回 sched.c 的 current_task（ring0 内核任务下标），
+         * 而 int 0x80 的调用方永远是 ring3 用户进程，两者不是一回事 ——
+         * 内核任务下标在用户进程跑的时候恒为 0，于是 GETPID 无论谁调用都回 0。
+         * 改成返回"真正的调用者"：process.c 里记录的在跑进程号，1 起算
+         * （proc0 = shell = 1，proc1 = bg = 2）。只读访问器，不改调度决策。 */
+        return (unsigned int)process_current_pid();
 
     case SYS_GETC:
         /* Non-blocking: returns 0 when no key is pending. */

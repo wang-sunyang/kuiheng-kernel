@@ -240,6 +240,11 @@ void process_switch(int idx)
     write_cr3((unsigned int)(unsigned long)spaces[idx].pd);
 }
 unsigned int process_kernel_cr3(void) { return kernel_cr3; }
+
+/* R4: 只读访问器 —— 返回当前在跑的进程号（1 起算）。
+ * 不改任何调度决策，只是把 current_proc 这个已有状态读出来。
+ * 0 保留给内核（用户进程永远不会拿到 0）。 */
+int process_current_pid(void) { return current_proc + 1; }
 char *process_private_page(int idx)
 {
     if (idx < 0 || idx >= MAX_PROCESSES) return 0;
