@@ -1,0 +1,167 @@
+name: kuiheng-build013
+
+# 夔衡 Kuiheng — Build 013 的补丁序列在 GitHub 上真跑一遍。
+# 输入：.kuiheng-ci/chunk-*（xz 压缩的 0001–0012 补丁序列 + 验收脚本，base64 分片）
+# 不做的事：不改仓库名，不动 master。
+# 环境：GitHub 托管的 ubuntu-24.04 + QEMU（TCG，无物理机）。
+
+on:
+  push:
+    branches: [build013-0001-0012]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+env:
+  BRANCH: build013-0001-0012
+  TREE_WANT: 987326865a51b8b410a652c818d216fdfbbfaee5
+  PAYLOAD_SHA: 6b3fe4308fc8f47d5cfc8f6d41403bf59af88484a60aaf484876e39029c55642
+
+jobs:
+  build-and-boot:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: 暂存工作流文件（收尾要跟补丁一起提交）
+        run: cp .github/workflows/kuiheng-build013.yml /tmp/wf.yml
+
+      - name: 装工具链 nasm / gcc-12 / QEMU
+        run: |
+          set -euo pipefail
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq nasm gcc-12 gcc-12-multilib qemu-system-x86 xz-utils python3
+          nasm -v
+          gcc-12 --version | head -1
+          qemu-system-i386 --version | head -1
+
+      - name: 解出补丁序列并校验完整性
+        run: |
+          set -euo pipefail
+          cat .kuiheng-ci/chunk-* | base64 -d > /tmp/payload.tar.xz
+          echo "$PAYLOAD_SHA  /tmp/payload.tar.xz" | sha256sum -c -
+          mkdir -p /tmp/in
+          tar -xJf /tmp/payload.tar.xz -C /tmp/in
+          echo "补丁数: $(ls /tmp/in/series/*.patch | wc -l)"
+          ls /tmp/in/tools
+
+      - name: 从 master 依次 git am 0001–0012
+        run: |
+          set -euo pipefail
+          git config user.name  nightglean
+          git config user.email dev@nightglean.dev
+          git fetch --no-tags origin master
+          git reset --hard -q origin/master
+          n=0
+          for p in /tmp/in/series/*.patch; do
+            n=$((n+1))
+            echo "── [$n/12] $(basename "$p")"
+            if ! git am --keep-cr -q "$p"; then
+              echo "::error::git am 在第 $n 步失败：$(basename "$p")"
+              git status --short || true
+              git am --show-current-patch=diff | head -60 || true
+              exit 1
+            fi
+          done
+          echo "已应用 $n 个补丁"
+          git log --oneline origin/master..HEAD | cat
+          T=$(git rev-parse HEAD^{tree})
+          echo "树 hash: $T"
+          [ "$T" = "$TREE_WANT" ] || { echo "::error::树 hash 与参考 $TREE_WANT 不一致"; exit 1; }
+
+      - name: 构建 dev + release
+        run: |
+          set -euo pipefail
+          make -j1 CC=gcc-12 > /tmp/build-dev.log 2>&1 || { tail -40 /tmp/build-dev.log; exit 1; }
+          cp build/kernel.bin /tmp/dev-kernel.bin
+          cp build/kuiheng.img /tmp/dev-kuiheng.img
+          rm -rf build
+          make release -j1 CC=gcc-12 > /tmp/build-release.log 2>&1 || { tail -40 /tmp/build-release.log; exit 1; }
+          cp build/kernel.bin /tmp/release-kernel.bin
+          cp build/kuiheng.img /tmp/release-kuiheng.img
+          tail -4 /tmp/build-dev.log
+          tail -4 /tmp/build-release.log
+          sha256sum /tmp/dev-kernel.bin /tmp/dev-kuiheng.img /tmp/release-kernel.bin /tmp/release-kuiheng.img
+
+      - name: 大小与结构（硬判据）+ sha256（对照本机基准）
+        run: |
+          set -uo pipefail
+          fail=0
+          chk() {
+            local f=$1 want=$2 got
+            got=$(stat -c%s "$f")
+            if [ "$got" = "$want" ]; then echo "PASS  $(basename "$f")  $got B"
+            else echo "FAIL  $(basename "$f")  got $got B want $want B"; fail=1; fi
+          }
+          cmp_hash() {
+            local f=$1 want=$2 got
+            got=$(sha256sum "$f" | cut -d' ' -f1)
+            if [ "$got" = "$want" ]; then echo "SAME  $(basename "$f")  ${got:0:12}…"
+            else echo "DIFF  $(basename "$f")  ci=${got:0:12}… base=${want:0:12}…"; fi
+          }
+          echo "== 大小 =="
+          chk /tmp/dev-kernel.bin 24650
+          chk /tmp/dev-kuiheng.img 29696
+          chk /tmp/release-kernel.bin 28746
+          chk /tmp/release-kuiheng.img 29696
+          echo
+          echo "== 映像结构 =="
+          for img in /tmp/dev-kuiheng.img /tmp/release-kuiheng.img; do
+            sz=$(stat -c%s "$img")
+            if [ "$sz" = 29696 ] && [ $(( (sz - 512) / 512 )) -eq 57 ]; then
+              echo "PASS  $(basename "$img")  1 boot + 57 kernel sectors"
+            else
+              echo "FAIL  $(basename "$img")  结构不对（size=$sz）"; fail=1
+            fi
+          done
+          echo
+          echo "== sha256 对照（基准：Debian 12 / gcc 12.2.0 本机实测）=="
+          cmp_hash /tmp/dev-kernel.bin      c528a26d86fc9c6491314208c4e3a44d54cba514efcdf5aa206c3fa7af96565b
+          cmp_hash /tmp/dev-kuiheng.img     b8b199dfed5ac39c52420e618b7e2df33cecb8a79e94363356618a9ea22b7255
+          cmp_hash /tmp/release-kernel.bin  57a9fd19e9204e7628efe19d042971097ceae6c965a6f0851c54d3bee5ddeed6
+          cmp_hash /tmp/release-kuiheng.img 96255bae2e583364e72ff3126fd04dcf614b7133e81fa1dd89bc19cbddd9ecd8
+          echo
+          echo "注：runner 的 gcc 若与本机不同，字节可能变（大小与结构才是硬判据）。"
+          exit $fail
+
+      - name: QEMU 启动验收（信息性，runner 的 QEMU 与基准 7.2.22 不同）
+        continue-on-error: true
+        run: |
+          set -uo pipefail
+          qemu-system-i386 --version | head -1
+          echo "== dev =="
+          python3 /tmp/in/tools/boot_verify.py --img /tmp/dev-kuiheng.img --work /tmp/vd --expect dev || echo "dev 启动验收未全通过（见上）"
+          echo "== release =="
+          python3 /tmp/in/tools/boot_verify.py --img /tmp/release-kuiheng.img --work /tmp/vr --expect release || echo "release 启动验收未全通过（见上）"
+          echo "== 键盘对照 =="
+          python3 /tmp/in/tools/kb_test.py --img /tmp/dev-kuiheng.img --work /tmp/kb || echo "键盘对照未全通过（见上）"
+
+      - name: 收产物
+        if: always()
+        run: |
+          mkdir -p out
+          cp /tmp/dev-kernel.bin /tmp/dev-kuiheng.img /tmp/release-kernel.bin /tmp/release-kuiheng.img out/ 2>/dev/null || true
+          cp /tmp/build-dev.log /tmp/build-release.log out/ 2>/dev/null || true
+          ls -l out || true
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: kuiheng-build013-artifacts
+          path: out/
+
+      - name: 回写分支（12 个补丁提交 + 工作流与验收脚本）
+        run: |
+          set -euo pipefail
+          mkdir -p .github/workflows tools/verify
+          cp /tmp/wf.yml .github/workflows/kuiheng-build013.yml
+          cp /tmp/in/tools/*.py tools/verify/
+          git add .github/workflows/kuiheng-build013.yml tools/verify
+          git -c user.name=nightglean -c user.email=dev@nightglean.dev commit -q \
+            -m "ci: Build 013 在 Actions 上复跑 0001–0012 的构建与 QEMU 启动验收 [skip ci]"
+          git log --oneline -3 | cat
+          git push --force origin HEAD:refs/heads/$BRANCH
