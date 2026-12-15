@@ -1,5 +1,5 @@
 /* ============================================================
- *  nightglean kernel - PS/2 keyboard interface
+ *  夔衡 Kuiheng - PS/2 keyboard interface
  *  Build 011: Interactive user-mode shell
  * ============================================================ */
 #ifndef NG_KEYBOARD_H

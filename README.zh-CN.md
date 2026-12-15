@@ -1,26 +1,33 @@
 # kuiheng-kernel
 
-> **2026 — 重新定义操作系统。**
+> **2026 — redefining the OS.**
 
 **nightglean** 出品 **夔衡 Kuiheng** —— *a nightglean kernel · 长夜拾星*
 
-从一个汇编字符开始构建的新一代操作系统内核。
-
 🌐 **语言**: [English](README.md) | **简体中文**
 
-[![Build 012](docs/build-012-screenshot.png)](docs/build-012-screenshot.png)
-
-*Build 012 在 QEMU 中运行——ring3 shell 现在能操作真实 NGFS 文件：write HELLO.TXT 和 cat HELLO.TXT 通过文件系统完成数据往返。*
+从一个汇编字符开始构建的新一代操作系统内核。
 
 ## 命名
 
-三层，绝不混用：
+三层，绝不混用。源码里集中在 [`src/version.h`](src/version.h)，是唯一真源。
 
 | 层 | 名称 | 用在哪 |
 |----|------|--------|
 | 厂牌 | `nightglean` / 长夜拾星 | GitHub org、`presents` 行、内核署名 |
-| 产品 | `夔衡` / `Kuiheng` | 内核名、repo 名、产品行 |
+| 产品 | `夔衡` / `Kuiheng` | 内核名、repo 名、`uname -s` |
 | 内核署名 | `a nightglean kernel · 长夜拾星` | 引导页署名行 |
+
+```console
+$ uname -s
+kuiheng
+```
+
+厂牌名不会作为产品名出现 —— 不在 `uname` 里，不在 repo 名里，也不在引导页的产品行上。
+
+[![Build 012](docs/build-012-screenshot.png)](docs/build-012-screenshot.png)
+
+*Build 012 在 QEMU 中运行——ring3 shell 现在能操作真实 NGFS 文件：write HELLO.TXT 和 cat HELLO.TXT 通过文件系统完成数据往返。*
 
 ## 当前状态
 
@@ -46,38 +53,53 @@
 # 安装依赖（Ubuntu/Debian）
 sudo apt-get install nasm qemu-system-x86 build-essential
 
-# 编译并运行
+# 编译并运行（开发版引导页，一行）
 make
 make run
+
+# 发布版引导页（六行：presents / 产品 / 署名 / slogan / tagline）
+make run-release
+#   或：make BANNER=release && make run
 ```
 
 预期输出：
 
+开发版引导页（默认，一行）：
+
 ```
-NGFS (Kuiheng File System) on 64KB RAM disk:
-  formatted: 128 blocks x 512B, free = 126 blocks
-  create README.TXT -> inode 0
-  create KERNEL.LOG -> inode 1
-  write: README.TXT 52B, KERNEL.LOG 59B
-  readback README.TXT: "nightglean OS - 2026 ..." MATCH
-  DIRECTORY:
-    README.TXT  52 bytes
-    KERNEL.LOG  59 bytes
-  delete KERNEL.LOG -> lookup = 0 (0=gone), free = 125
-CR0 = 0x00000011  (PG=1, PE=1) | NGFS + PMM + Heap OK
+夔衡 Kuiheng 0.1.0 — a nightglean kernel
+================================================================================
+NGFS (Kuiheng File System) 128 blk x 512B, free = 126 blocks
+  create inode 0/1  write 41/59B  readback MATCH  rm=1 free=125
+CR0 = 0x80000011  (PG=1, PE=1) | NGFS + PMM + Heap OK
+USER SHELL (ring3, preemptive with bg process) - type help
 
 SHELL=proc0  BG=proc1  bg_counter=836  sw=144/144
-USER SHELL (ring3, preemptive with bg process) - type help
 
 kuiheng> write HELLO.TXT ngfs file i/o rocks
 Wrote 19 bytes to HELLO.TXT
 kuiheng> cat HELLO.TXT
 ngfs file i/o rocks
-nightglean>
-  [A] counter: 96       << running
-  [B] counter: 96       << running
-  [C] counter: 96       << running
+kuiheng> uname
+kuiheng
+kuiheng>
 ```
+
+发布版引导页（`make BANNER=release`），六行，UTF-8 原文同时送到 COM1 串口：
+
+```
+nightglean presents
+
+夔衡 Kuiheng 0.1.0
+a nightglean kernel · 长夜拾星
+夔鼓一响，雷霆有律。
+2026 — redefining the OS.
+```
+
+> **字体说明**：VGA 文本模式（80×25 / CP437）没有「夔」的字形，所以产品行
+> 默认走 ASCII 兜底 `Kuiheng (夔衡) 0.1.0` —— ASCII 在前，字形缺失时依然读得通。
+> 需要纯 ASCII 就用 `STRICT_ASCII=1` 编译，得到 `Kuiheng 0.1.0`；
+> 或者直接看串口（`make run` 默认 `-serial stdio`），那里是逐字正确的 UTF-8。
 
 ## 架构
 
@@ -115,7 +137,7 @@ kernel_entry.asm (32 位) -> kernel.c
   │    → 用户态任何访问触发 #PF（硬件强制边界）。
   │  - 仅用户代码/字符串/栈页为 U/S=1。
   │  - SYS_PRINT 校验 EBX 缓冲区必须在用户页内；传入 0xB8000
-  │    （VGA）返回 0xFFFFFFFE，不解引用非法指针。
+  │    （VGA）返回 -EFAULT (0xFFFFFFF2)，不解引用非法指针。
   │
   │  Build 009 多进程：
   │  - process_init() 建立 2 个页目录，各有自己的 PDE[0] 页表；
@@ -153,6 +175,18 @@ kernel_entry.asm (32 位) -> kernel.c
   │  - 关键：私有数据页虚拟地址必须在内核 .bss 之上，且不能与内核栈/
   │    用户栈重叠，否则每进程页表的重映射会别名到内核全局（kputc/kprint）
   │    → 系统调用静默失败。
+  │
+  │  Build 013 命名分层 + 崩溃隔离：
+  │  - 命名三层集中在 src/version.h（KH_VERSION / KH_SYSNAME /
+  │    KH_PRODUCT_* / KH_VENDOR_* / KH_SIGNATURE_*）；uname -s == "kuiheng"。
+  │  - 引导页两版：开发版 1 行，发布版 6 行（make BANNER=release）。
+  │  - syscall_valid_user_range()：4KB 硬上限、防回绕、禁止跨页；
+  │    错误统一 -errno（SYS_EINVAL / SYS_EFAULT / SYS_ENOSYS）。
+  │  - fd 与枚举索引在系统调用层先做范围校验，再进 fs_*。
+  │  - 向量 0..31 全部接上 stub；exception_isr() 判断 CPL：
+  │      CPL 3 → 杀掉进程、回收私有页、恢复下一个存活进程（内核继续跑）；
+  │      CPL 0 → 保持原 panic 路径（内核 bug 不允许静默恢复）。
+  │  - shell 命令 killbg 让进程1 在下一个时间片空指针崩溃，用于演示隔离。
 ```
 
 ## 仓库结构
@@ -173,6 +207,7 @@ kuiheng-kernel/
 │   ├── syscall_asm.asm    # 系统调用桩 + ring3 用户程序
 │   ├── process.c / .h     # 每进程页目录（CR3 地址空间）
 │   ├── keyboard.c / .h    # PS/2 键盘驱动（IRQ1，scancode → ASCII）
+│   ├── version.h          # 命名分层 + 版本号（唯一真源）
 │   └── linker.ld          # 链接脚本（内核位于 0x10000，导出 _kernel_end）
 ├── docs/                  # VISION + 各构建截图
 ├── Makefile
@@ -195,8 +230,8 @@ kuiheng-kernel/
 | 调度器 | 抢占式轮转，软件上下文切换 |
 | 文件系统 | NGFS——RAM disk，超级块 + inode + 位图 |
 | 特权级 | Ring 0 内核 + Ring 3 用户（GDT DPL3 段） |
-| 系统调用 | `int 0x80` 门 → 分发（SYS_PRINT、SYS_GETPID、SYS_EXIT） |
-| 隔离 | U/S 分页（内核页仅 supervisor）+ 系统调用参数校验 |
+| 系统调用 | `int 0x80` 门 → 分发（SYS_PRINT … SYS_WRITE），返回 -errno |
+| 隔离 | U/S 分页（内核页仅 supervisor）+ 系统调用参数校验 + #PF/#GP 杀进程 |
 | 多进程 | 每进程独立 CR3 页目录 |
 | 抢占 | PIT 定时器抢占 ring3，保存/恢复 ESP + CR3，轮转调度 |
 | 键盘 | PS/2 驱动，IRQ1，scancode set 1 → ASCII 环形缓冲 |
@@ -221,6 +256,7 @@ kuiheng-kernel/
 | 010 | 2026-12-12 | 抢占式进程调度——PIT 抢占 ring3，CR3 轮转 |
 | 011 | 2026-12-13 | 交互式 shell——键盘 IRQ1、SYS_GETC/PUTC/EXEC、ring3 行编辑 |
 | 012 | 2026-12-13 | 文件 I/O——SYS_LS/CAT/WRITE，shell 的 ls/cat/write 操作真实 NGFS |
+| 013 | 2026-12-13 | 命名分层（nightglean → 夔衡 Kuiheng）+ 用户态崩溃隔离 |
 
 ## 愿景
 

@@ -1,5 +1,5 @@
 ; ============================================================
-;  nightglean kernel - System call assembly layer
+;  夔衡 Kuiheng - System call assembly layer
 ;  Build 007: Ring 3 user mode
 ; ============================================================
 
@@ -84,7 +84,7 @@ syscall_stub:
 ; ------------------------------------------------------------
 global shell_program
 shell_program:
-    ; Print initial prompt "nightglean> "
+    ; Print initial prompt "kuiheng> "
     mov eax, 0                      ; SYS_PRINT
     mov ebx, prompt
     mov ecx, prompt_len
@@ -148,13 +148,20 @@ shell_program:
 ; ------------------------------------------------------------
 user_program:
 .loop:
-    inc byte [0x60001]              ; bump this process's private counter
+    ; 64 位私有计数器：低 32 位 0x60004，高 32 位 0x60008。
+    ; 原来是 inc byte [0x60001]，256 次自增就回绕，屏上会跳回 0；
+    ; 32 位也不够（实测约 42 秒一圈），所以按 64 位累加。
+    add dword [0x60004], 1
+    adc dword [0x60008], 0
     jmp .loop                       ; never exits; timer does the switching
 
-section .rodata
-prompt:      db "nightglean> ", 0
-prompt_len:  equ 12
-; Line buffer lives in .rodata (linked into a U/S=1 RW user page) so ring3
-; can write it.  Must NOT be .bss (that lands in supervisor-only kernel .bss).
+; --- Build 013 boot fix: 单独 .userdata 段 ---
+; 这一段的页由 process.c / syscall.c 按链接器符号 kh_user_data_start/end
+; 标记为 U/S=1 RW，所以位置随内核增长而漂移也不会失效。
+; 不能放 .bss（内核 .bss 是 supervisor-only）也不能放 .rodata（不是页对齐，
+; 会不会被算进用户页全靠运气 —— 本次上机就是栽在这上面）。
+section .userdata
+align 16
+prompt:      db "kuiheng> ", 0          ; 产品名（不是厂牌）
+prompt_len:  equ 9                      ; sizeof("kuiheng> ")-1
 cmdline:     times 64 db 0
-

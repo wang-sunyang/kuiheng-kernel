@@ -1,5 +1,5 @@
 /* ============================================================
- *  nightglean kernel - NGFS (nightglean File System) interface
+ *  夔衡 Kuiheng - NGFS (Kuiheng File System) interface
  *  Build 006
  * ============================================================ */
 #ifndef NG_FS_H

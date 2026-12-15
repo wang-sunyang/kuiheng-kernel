@@ -1,5 +1,5 @@
 ; ============================================================
-;  nightglean kernel - 32-bit entry point
+;  夔衡 Kuiheng - 32-bit entry point
 ;  Build 002: Protected Mode kernel entry
 ;
 ;  Entered by far jump 0x08:0x10000 from the bootloader.

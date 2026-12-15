@@ -1,5 +1,5 @@
 /* ============================================================
- *  nightglean kernel - GDT & TSS
+ *  夔衡 Kuiheng - GDT & TSS
  *  Build 007: Ring 3 user mode
  *
  *  We rebuild the GDT from scratch inside the kernel (the bootloader's

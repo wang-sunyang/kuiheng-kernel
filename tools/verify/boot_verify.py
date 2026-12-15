@@ -1,0 +1,228 @@
+#!/usr/bin/env python3
+"""夔衡 Kuiheng — 上机自动验收（本地与 GitHub Actions 同一套脚本）
+
+    python3 tools/verify/boot_verify.py --img build/kuiheng.img --work /tmp/vd --expect dev
+
+断言（每条都是真实 QEMU 启动后的实测，不是"编译通过"）：
+  1. ring3 shell 提示符出现
+  2. 引导页：串口 UTF-8 原文 + VGA 文本行（dev / release 两版）
+  3. 真键盘敲 uname / uname -s -> kuiheng
+  4. log int 只开一小窗：killbg 后 #PF(v=0e) 恰好 1 次、#GP(v=0d) 0 次、
+     无 triple fault / CPU reset、qemu 进程存活
+  5. #PF 之后 shell 仍接受命令
+失败非 0 退出。
+"""
+import argparse
+import hashlib
+import json
+import os
+import re
+import signal
+import subprocess
+import sys
+import time
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from hmp import HMP
+
+QEMU = os.environ.get('QEMU', 'qemu-system-i386')
+results = []
+
+
+def check(name, ok, detail=''):
+    results.append({'check': name, 'ok': bool(ok), 'detail': detail})
+    print(('PASS  ' if ok else 'FAIL  ') + name + (('  | ' + detail) if detail else ''))
+    return ok
+
+
+def next_line_after(text, needle):
+    """返回含 needle 的行之后的第一条非空行（去掉首尾空白）。"""
+    lines = [l.strip() for l in text.splitlines()]
+    for i, l in enumerate(lines):
+        if needle in l:
+            for j in range(i + 1, len(lines)):
+                if lines[j]:
+                    return lines[j]
+    return None
+
+
+def kill_stale():
+    subprocess.run(['pkill', '-f', '^' + QEMU + ' '], check=False)
+
+
+def start(img, work, extra=()):
+    os.makedirs(work, exist_ok=True)
+    for f in ('mon.sock', 'serial.log', 'qemu-int.log', 'final.ppm'):
+        try:
+            os.unlink(os.path.join(work, f))
+        except FileNotFoundError:
+            pass
+    cmd = [QEMU, '-m', '128M', '-drive', 'format=raw,file=' + img,
+           '-display', 'none',
+           '-serial', 'file:' + os.path.join(work, 'serial.log'),
+           '-monitor', 'unix:' + os.path.join(work, 'mon.sock') + ',server,nowait',
+           '-D', os.path.join(work, 'qemu-int.log'),
+           '-no-reboot'] + list(extra)
+    return subprocess.Popen(cmd, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE,
+                            start_new_session=True)
+
+
+def readlog(path):
+    try:
+        return open(path, 'r', errors='replace').read()
+    except FileNotFoundError:
+        return ''
+
+
+def main():
+    ap = argparse.ArgumentParser()
+    ap.add_argument('--img', default='build/kuiheng.img')
+    ap.add_argument('--work', default='/tmp/kuiheng-verify')
+    ap.add_argument('--expect', choices=['dev', 'release', 'any'], default='any')
+    ap.add_argument('--timeout', type=float, default=30.0)
+    ap.add_argument('--keep', action='store_true')
+    a = ap.parse_args()
+
+    img = os.path.abspath(a.img)
+    work = os.path.abspath(a.work)
+    if not os.path.exists(img):
+        sys.exit('image not found: %s' % img)
+
+    kill_stale()
+    p = start(img, work)
+    rc = 1
+    try:
+        h = HMP(os.path.join(work, 'mon.sock'), timeout=a.timeout)
+
+        # 0007：发布版引导页在 kh_gfx_banner() 的 3s 停留窗口内是 VGA 13h，
+        # shell 提示符要等它结束才出现，所以必须在 wait_for 之前采样。
+        gfx = {}
+        if a.expect == 'release':
+            for _ in range(150):
+                time.sleep(0.1)
+                try:
+                    sp = h.shot(os.path.join(work, 'gfx_shot.ppm'))
+                except RuntimeError:
+                    continue
+                hdr = open(sp, 'rb').read(32).split()
+                if (int(hdr[1]), int(hdr[2])) == (640, 400):   # 13h 320x200 -> screendump 640x400
+                    gfx['shot'] = (int(hdr[1]), int(hdr[2]))
+                    gfx['fb'] = h.dump_fb(os.path.join(work, 'gfx_fb.bin'), 0xA0000, 64000)
+                    break
+
+        ok, text = h.wait_for('kuiheng>', timeout=a.timeout)
+        check('boot: ring3 shell 提示符出现', ok)
+        if not ok:
+            print(text)
+            raise SystemExit(1)
+
+        serial = open(os.path.join(work, 'serial.log'), 'rb').read().decode('utf-8', 'replace')
+        rows = h.rows()
+        if a.expect in ('dev', 'release'):
+            check('banner: 串口带 UTF-8「夔衡 Kuiheng 0.1.0」', '夔衡 Kuiheng 0.1.0' in serial,
+                  repr(serial.splitlines()[0]) if serial else 'serial empty')
+            check('banner: 串口带内核署名 a nightglean kernel', 'a nightglean kernel' in serial)
+            if a.expect == 'dev':
+                check('banner(dev): 单行 + em dash', '— a nightglean kernel' in serial
+                      and len(serial.strip().splitlines()) == 1, repr(serial))
+                check('banner(dev): VGA row0 是产品行', 'Kuiheng 0.1.0' in rows[0], rows[0].rstrip())
+            else:
+                check('banner(release): 首行是厂牌 nightglean presents',
+                      serial.startswith('nightglean presents'), repr(serial[:40]))
+                check('banner(release): 六行 + slogan + tagline',
+                      '夔鼓一响，雷霆有律。' in serial and 'redefining the OS.' in serial
+                      and len(serial.strip().splitlines()) == 6,
+                      'lines=%d' % len(serial.strip().splitlines()))
+                # 0007：发布版引导页改走 VGA 13h 图形模式自绘，文本行断言
+                # 已不再适用，改为对真实显存（0xA0000, 64000 B）的断言：
+                #   1) 停留窗口内确实是 13h（screendump 出 320x200）
+                #   2) 显存里只有 3 个调色板索引（0 背景 / 1 强调 / 2 正文）
+                #   3) 着色像素数与像素包围盒符合六行版式
+                #   4) 整块显存 sha256 锁定，改字模或版式会被立刻发现
+                fb = gfx.get('fb') or b''
+                check('banner(release): 停留窗口内处于 VGA 13h（320x200）',
+                      gfx.get('shot') == (640, 400), 'screendump=%r' % (gfx.get('shot'),))
+                idx = set(fb[i] for i in range(len(fb)))
+                check('banner(release): 显存只有 3 个调色板索引',
+                      idx == {0, 1, 2}, 'idx=%s' % sorted(idx))
+                px = [i for i in range(len(fb)) if fb[i]]
+                ys = [i // 320 for i in px]
+                xs = [i % 320 for i in px]
+                check('banner(release): 着色像素数 = 5335', len(px) == 5335, 'ink=%d' % len(px))
+                box = (min(ys), max(ys), min(xs), max(xs)) if px else (0, 0, 0, 0)
+                check('banner(release): 六行像素包围盒 y=19..192 x=12..305',
+                      box == (19, 192, 12, 305),
+                      'box=(%d,%d,%d,%d)' % box)
+                check('banner(release): 显存 sha256 锁定',
+                      hashlib.sha256(fb).hexdigest() ==
+                      '734ff258de5a10d48d27de13a33ee7ab4760d2a42f1c362b4bfcafa1aa302ff8',
+                      hashlib.sha256(fb).hexdigest()[:16])
+
+        h.type('uname\n')
+        time.sleep(0.5)
+        lines = [l.strip() for l in h.text().splitlines()]
+        check('uname: 输出 kuiheng（产品名，不是 nightglean）', 'kuiheng' in lines,
+              'kuiheng 独占行=%d' % lines.count('kuiheng'))
+        # 严格判据：'uname -s' 回显行的下一条非空行必须正好是 'kuiheng'。
+        # （早前版本用的是 lines.count('kuiheng')>=2，会被前面命令的输出误判为 PASS。）
+        # 判据：敲 uname -s 之后必须多出一行 kuiheng，且不得出现 Unknown command。
+        t0 = h.text()
+        c0 = [l.strip() for l in t0.splitlines()].count('kuiheng')
+        u0 = t0.count('Unknown command')
+        h.type('uname -s\n')
+        time.sleep(0.9)
+        t1 = h.text()
+        c1 = [l.strip() for l in t1.splitlines()].count('kuiheng')
+        u1 = t1.count('Unknown command')
+        check('uname -s: 多出一行 kuiheng 且无 Unknown command（严格）',
+              c1 > c0 and u1 == u0, 'kuiheng %d->%d, unknown %d->%d' % (c0, c1, u0, u1))
+
+        # --- killbg: 只开一小窗 int 日志 ---
+        h.cmd('log int')
+        h.type('killbg\n')
+        ok, _ = h.wait_for('killbg:', timeout=8)
+        check('killbg: shell 报告进程将在下一次切片崩溃', ok)
+        time.sleep(2.0)
+        h.cmd('log none')
+        log = readlog(os.path.join(work, 'qemu-int.log'))
+        n_pf = len(re.findall(r'v=0e ', log))
+        n_gp = len(re.findall(r'v=0d ', log))
+        # 注意：QEMU -d int 每次中断都会打 "check_exception old: 0xffffffff new 0xe"
+        # （0xe 就是正常的 #PF），不能拿它判 triple fault。
+        n_df = len(re.findall(r'Triple fault|CPU Reset', log))
+        n_dfvec = len(re.findall(r'v=08 ', log))
+        check('isolation: 用户态 #PF 恰好 1 次（死进程不复生）', n_pf == 1, 'v=0e=%d' % n_pf)
+        check('isolation: 无 #GP（iret 帧没错位）', n_gp == 0, 'v=0d=%d' % n_gp)
+        check('isolation: 无 triple fault / CPU reset', n_df == 0, 'hits=%d' % n_df)
+        check('isolation: 无 #DF（vector 8）', n_dfvec == 0, 'v=08=%d' % n_dfvec)
+        check('isolation: qemu 进程存活（-no-reboot 下 #DF 会退出）', p.poll() is None,
+              'exit=%r' % (p.poll(),))
+
+        h.type('uname\n')
+        time.sleep(0.8)
+        nxt = next_line_after(h.text(), 'kuiheng> uname')
+        check('isolation: #PF 之后 shell 继续接受命令（严格）', nxt == 'kuiheng',
+              'next=%r' % (nxt,))
+        check('isolation: 无 KERNEL PANIC', 'KERNEL PANIC' not in h.text())
+
+        h.shot(os.path.join(work, 'final.ppm'))
+        open(os.path.join(work, 'final_screen.txt'), 'w').write(h.text() + '\n')
+        open(os.path.join(work, 'banner_serial.txt'), 'w', encoding='utf-8').write(serial)
+        rc = 0
+    finally:
+        if p.poll() is None and not a.keep:
+            p.send_signal(signal.SIGTERM)
+            try:
+                p.wait(timeout=5)
+            except subprocess.TimeoutExpired:
+                p.kill()
+        bad = [r for r in results if not r['ok']]
+        open(os.path.join(work, 'report.json'), 'w').write(
+            json.dumps({'pass': len(results) - len(bad), 'fail': len(bad),
+                        'checks': results}, indent=2, ensure_ascii=False))
+        print('\n%d passed, %d failed' % (len(results) - len(bad), len(bad)))
+    sys.exit(rc)
+
+
+if __name__ == '__main__':
+    main()

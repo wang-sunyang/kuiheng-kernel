@@ -1,5 +1,5 @@
 /* ============================================================
- *  nightglean kernel - Process / address-space interface
+ *  夔衡 Kuiheng - Process / address-space interface
  *  Build 010: Preemptive multi-process scheduling
  * ============================================================ */
 #ifndef NG_PROCESS_H
@@ -22,6 +22,9 @@ void process_init(void);
 void process_switch(int idx);
 
 unsigned int process_kernel_cr3(void);
+
+/* R4: 当前在跑的进程号（1 起算，0 保留给内核）。只读，不影响调度。 */
+int process_current_pid(void);
 char *process_private_page(int idx);
 
 /* --- Build 010: preemptive scheduling --- */
@@ -34,5 +37,33 @@ unsigned int process_timer_tick(unsigned int current_esp);
 
 /* 1 while user processes are being preemptively scheduled. */
 extern int process_mode;
+
+/* R6: 调度状态行写在 VGA 的哪一行（由 kernel_main 按引导页高度指定）。
+ * 只影响显示位置，不影响调度。 */
+void process_set_stats_row(int row);
+
+/* ============================================================
+ *  Build 013: 用户态崩溃隔离
+ *  异常处理程序（#PF / #GP / ...）把完整中断帧交给
+ *  exception_isr()，由它判断出错时的 CPL：
+ *    - CPL 3（用户态）: 杀掉当前进程、回收资源、切到下一个存活
+ *                        进程继续跑，内核不受影响；
+ *    - CPL 0（内核态）: 保留原有 panic 路径，不掩盖真 bug。
+ * ============================================================ */
+
+/* Called from exc_common (interrupt.asm).  `frame` points at the pushad
+ * frame; the CPU's vector/err/EIP/CS are at frame[8..11].
+ * NEVER returns 0: it either returns another process's saved ESP or halts. */
+unsigned int exception_isr(unsigned int *frame);
+
+/* Kill the currently running user process and return the next live
+ * process's saved ESP (so exc_common can `mov esp, eax; popad; iret`). */
+unsigned int process_kill_current(unsigned int vec, unsigned int err,
+                                  unsigned int eip);
+
+/* Test hook: make process `idx` fault at an unmapped address on its next
+ * run (used by the `killbg` shell command to demo fault isolation).
+ * Returns 1 on success, 0 if the index is invalid or the process is dead. */
+int process_inject_fault(int idx);
 
 #endif

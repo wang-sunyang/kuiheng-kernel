@@ -1,5 +1,5 @@
 /* ============================================================
- *  nightglean kernel - Scheduler / Multitasking
+ *  夔衡 Kuiheng - Scheduler / Multitasking
  *  Build 005
  *
  *  - IDT with 256 entries, IRQ0 -> timer_isr via irq0_stub
@@ -16,6 +16,7 @@ extern void idt_flush(unsigned int);
 extern void irq0_stub(void);
 extern void exception_stub(void);
 extern void start_first_task(unsigned int);
+extern unsigned int exc_stub_table[];    /* Build 013: 32 exception stub addresses */
 
 /* --- x86 port I/O --- */
 static inline void outb(unsigned short port, unsigned char val)
@@ -168,6 +169,20 @@ int sched_create_task(void (*entry)(void))
     t->used      = 1;
     task_count++;
     return task_count - 1;
+}
+
+/* ============================================================
+ *  Build 013: 异常向量接线
+ *  把 0..31 号异常（#DE #DB #BP #OF #BR #UD #NM #DF #TS #NP
+ *  #SS #GP #PF #MF #AC #CP ...）接到 interrupt.asm 的 stub 上。
+ *  只做 IDT 门安装 + 重载，不改变启动顺序、不碰调度逻辑。
+ * ============================================================ */
+void exc_init(void)
+{
+    for (int i = 0; i < 32; i++) {
+        idt_set_gate(i, exc_stub_table[i], 0x08, 0x8E);
+    }
+    idt_load();
 }
 
 void sched_init(void)

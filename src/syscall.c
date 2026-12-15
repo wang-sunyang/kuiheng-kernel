@@ -1,5 +1,5 @@
 /* ============================================================
- *  nightglean kernel - System call dispatcher + ring3 launcher
+ *  夔衡 Kuiheng - System call dispatcher + ring3 launcher
  *  Build 007: Ring 3 user mode
  * ============================================================ */
 #include "syscall.h"
@@ -8,6 +8,7 @@
 #include "process.h"
 #include "keyboard.h"
 #include "fs.h"
+#include "version.h"
 
 /* Print callback provided by the kernel (VGA output). */
 static print_fn kprint = 0;
@@ -81,7 +82,11 @@ static int do_cat(const char *name, unsigned int namelen)
     fname[n] = 0;
 
     int fd = fs_lookup(fname);
-    if (fd < 0) { kprint("\ncat: ", 5); kprint(fname, n); kprint(": No such file\n", 15); return 0; }
+    /* Build 013: fd 有效性 + 枚举合法性（fs_lookup 只会返回 -1 或 [0,FS_MAX_FILES)）*/
+    if (fd < 0 || fd >= FS_MAX_FILES) {
+        kprint("\ncat: ", 5); kprint(fname, n); kprint(": No such file\n", 15);
+        return 0;
+    }
 
     char buf[FS_MAX_FILESIZE + 1];
     int r = fs_read(fd, buf, FS_MAX_FILESIZE);
@@ -112,7 +117,8 @@ static int do_write(const char *rest, unsigned int restlen)
 
     int fd = fs_lookup(fname);
     if (fd < 0) fd = fs_create(fname);
-    if (fd < 0) { kprint("\nwrite: cannot create file\n", 27); return 0; }
+    /* Build 013: enum 合法性 —— 越界索引一律拒绝，绝不进 fs_* */
+    if (fd < 0 || fd >= FS_MAX_FILES) { kprint("\nwrite: cannot create file\n", 27); return 0; }
 
     int w = fs_write(fd, text, textlen);
     if (w < 0) { kprint("\nwrite: error\n", 14); return 0; }
@@ -133,20 +139,41 @@ static unsigned int sys_exec(const char *cmd, unsigned int len)
 
     if (str_eq(cmd, "help", len)) {
         static const char s[] =
-            "\nCommands: help  ls  cat <file>  write <file> <text>\n"
-            "          ver  echo <text>  whoami\n";
+            "\nCommands: help  uname  ver  whoami  ls  cat <file>\n"
+            "          write <file> <text>  echo <text>  killbg\n";
+        kprint(s, sizeof(s) - 1);
+        return 1;
+    }
+    /* Build 013: `uname` / `uname -s` 输出产品名 "kuiheng"（不是厂牌）。 */
+    if (str_eq(cmd, "uname", len) ||
+        (len >= 4 && cmd[0]=='u' && cmd[1]=='n' && cmd[2]=='a' && cmd[3]=='m' &&
+         len >= 6 && cmd[5]==' ')) {
+        static const char s[] = KH_SYSNAME "\n";
         kprint(s, sizeof(s) - 1);
         return 1;
     }
     if (str_eq(cmd, "ver", len)) {
         static const char s[] =
-            "\nnightglean OS - Build 012 - ring3 shell + NGFS file commands\n";
+            "\n" KH_PRODUCT_CJK " " KH_PRODUCT_ASCII " " KH_VERSION
+            " - Build 013 - ring3 shell + NGFS file commands\n";
         kprint(s, sizeof(s) - 1);
         return 1;
     }
     if (str_eq(cmd, "whoami", len)) {
-        static const char s[] = "\nuser@nightglean (uid 1000, ring 3)\n";
+        static const char s[] = "\nuser@" KH_SYSNAME " (uid 1000, ring 3)\n";
         kprint(s, sizeof(s) - 1);
+        return 1;
+    }
+    /* Build 013 验收用：让后台进程下一次运行时空指针崩溃（#PF），
+     * 证明用户态崩溃只杀进程、shell 存活。 */
+    if (str_eq(cmd, "killbg", len)) {
+        if (process_inject_fault(1)) {
+            static const char s[] = "\nkillbg: process 1 will fault on its next slice\n";
+            kprint(s, sizeof(s) - 1);
+        } else {
+            static const char s[] = "\nkillbg: process 1 already dead\n";
+            kprint(s, sizeof(s) - 1);
+        }
         return 1;
     }
     if (str_eq(cmd, "ls", len)) { cmd_ls(); return 1; }
@@ -191,20 +218,54 @@ void syscall_init(void)
 /* Build 008: validate that a userspace-supplied buffer really belongs to
  * the user address space.  Prevents ring 3 from tricking the kernel into
  * reading/writing arbitrary kernel memory through a syscall. */
+/* Build 013: one whitelisted user range, checked without pointer
+ * arithmetic overflow.  Returns 1 if [ptr, ptr+len) lies inside
+ * [base, base+0x1000). */
+static int range_ok(unsigned int base, unsigned int ptr, unsigned int len)
+{
+    if (ptr < base) return 0;                   /* below the range */
+    if (len > 0x1000u) return 0;                /* longer than a page */
+    /* ptr >= base, so (ptr - base) cannot underflow, and
+     * (ptr - base) + len <= 0x1000 cannot overflow 32 bits (len <= 0x1000). */
+    return (ptr - base) + len <= 0x1000u;
+}
+
+/* Build 013 boot fix: ring3 shell 的 prompt/cmdline 所在页由链接脚本
+ * 的 .userdata 段决定（kh_user_data_start/end），不再写死 0x12000。
+ * 内核代码一长，页号就会变，写死的那份白名单会把 ring3 自己的缓冲区
+ * 判成非法 -> SYS_PRINT 直接 EFAULT、SYS_EXEC 永远拒绝。 */
+extern char kh_user_data_start[], kh_user_data_end[];
+
+static int user_data_ok(unsigned int ptr, unsigned int len)
+{
+    unsigned int s = (unsigned int)(unsigned long)kh_user_data_start & ~0xFFFu;
+    unsigned int e = (unsigned int)(unsigned long)kh_user_data_end;
+    for (unsigned int p = s; p < e; p += 0x1000u) {
+        if (range_ok(p, ptr, len)) return 1;
+    }
+    return 0;
+}
+
 int syscall_valid_user_range(unsigned int ptr, unsigned int len)
 {
+    /* Build 013: hard limits first — a syscall may never ask the kernel
+     * to touch more than one page, and the length must not wrap. */
     if (len == 0) return 1;
-    unsigned int end = ptr + len;
-    if (end < ptr) return 0;                    /* overflow */
+    if (len > SYSCALL_MAX_LEN) return 0;
+    if (ptr > 0xFFFFFFFFu - len) return 0;      /* ptr + len wraps */
 
-    /* Every byte must lie inside one of the whitelisted user pages. */
-    int in_code    = (ptr >= USER_CODE_PAGE   && end <= USER_CODE_PAGE   + 0x1000);
-    int in_data    = (ptr >= USER_DATA_PAGE   && end <= USER_DATA_PAGE   + 0x1000);
-    int in_data2   = (ptr >= USER_DATA_PAGE2  && end <= USER_DATA_PAGE2  + 0x1000);
-    int in_stack   = (ptr >= USER_STACK_BASE  && end <= USER_STACK_TOP);
-    int in_private = (ptr >= PROC_PRIVATE_VADDR && end <= PROC_PRIVATE_VADDR + 0x1000);
+    /* A buffer that spans two pages is rejected even if both pages are
+     * user-accessible: the second page is not validated here, so allowing
+     * it would let a user process read/write past the end of its own
+     * mapping (e.g. straight into the kernel stack page). */
+    if ((ptr & 0xFFFu) + len > 0x1000u) return 0;
 
-    return (in_code || in_data || in_data2 || in_stack || in_private) ? 1 : 0;
+    return range_ok(USER_CODE_PAGE,    ptr, len)
+        || range_ok(USER_DATA_PAGE,    ptr, len)
+        || range_ok(USER_DATA_PAGE2,   ptr, len)
+        || range_ok(USER_STACK_BASE,   ptr, len)
+        || range_ok(PROC_PRIVATE_VADDR, ptr, len)
+        || user_data_ok(ptr, len);          /* Build 013 boot fix */
 }
 
 unsigned int syscall_dispatch(unsigned int num, unsigned int a,
@@ -217,13 +278,18 @@ unsigned int syscall_dispatch(unsigned int num, unsigned int a,
          * 0xFFFFFFFF signals an error to the caller without dereferencing
          * the bad pointer (which could be VGA, kernel data, or a page table). */
         if (!syscall_valid_user_range(a, b)) {
-            return 0xFFFFFFFEu;                 /* EINVAL-ish */
+            return SYS_EFAULT;                  /* -EFAULT: bad user buffer */
         }
         if (kprint) kprint((const char *)a, b);
         return b;
 
     case SYS_GETPID:
-        return (unsigned int)current_task;
+        /* R4: 这里原来返回 sched.c 的 current_task（ring0 内核任务下标），
+         * 而 int 0x80 的调用方永远是 ring3 用户进程，两者不是一回事 ——
+         * 内核任务下标在用户进程跑的时候恒为 0，于是 GETPID 无论谁调用都回 0。
+         * 改成返回"真正的调用者"：process.c 里记录的在跑进程号，1 起算
+         * （proc0 = shell = 1，proc1 = bg = 2）。只读访问器，不改调度决策。 */
+        return (unsigned int)process_current_pid();
 
     case SYS_GETC:
         /* Non-blocking: returns 0 when no key is pending. */
@@ -236,7 +302,8 @@ unsigned int syscall_dispatch(unsigned int num, unsigned int a,
 
     case SYS_EXEC:
         /* Kernel-side command interpreter (the shell hands us the line). */
-        if (!syscall_valid_user_range(a, b)) return 0xFFFFFFFEu;
+        if (!syscall_valid_user_range(a, b)) return SYS_EFAULT;
+        if (b > CMDLINE_MAX) return SYS_EINVAL;   /* 长度上限 */
         return sys_exec((const char *)a, b);
 
     case SYS_LS:
@@ -246,12 +313,14 @@ unsigned int syscall_dispatch(unsigned int num, unsigned int a,
 
     case SYS_CAT:
         /* EBX = user filename, ECX = namelen. */
-        if (!syscall_valid_user_range(a, b)) return 0xFFFFFFFEu;
+        if (!syscall_valid_user_range(a, b)) return SYS_EFAULT;
+        if (b == 0 || b > FS_FILENAME_LEN) return SYS_EINVAL;  /* 枚举/长度 */
         return do_cat((const char *)a, b);
 
     case SYS_WRITE:
         /* EBX = user "name text" buffer, ECX = len. */
-        if (!syscall_valid_user_range(a, b)) return 0xFFFFFFFEu;
+        if (!syscall_valid_user_range(a, b)) return SYS_EFAULT;
+        if (b == 0 || b > FS_FILENAME_LEN + 1 + FS_MAX_FILESIZE) return SYS_EINVAL;
         return do_write((const char *)a, b);
 
     case SYS_EXIT:
@@ -260,7 +329,7 @@ unsigned int syscall_dispatch(unsigned int num, unsigned int a,
         return 0;
 
     default:
-        return 0xFFFFFFFF;      /* unknown syscall */
+        return SYS_ENOSYS;      /* unknown syscall number */
     }
 }
 
@@ -284,3 +353,4 @@ void syscall_launch_user(void)
 {
     syscall_launch_process(0);
 }
+

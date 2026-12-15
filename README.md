@@ -8,19 +8,28 @@
 
 A next-generation OS kernel, built from the very first line of assembly.
 
+## Naming
+
+Three layers, never mixed. In source they live in
+[`src/version.h`](src/version.h) as the single source of truth.
+
+| Layer | 层 | Name | Used for |
+|-------|----|------|----------|
+| Vendor | 厂牌 | `nightglean` / 长夜拾星 | GitHub org, `presents` line, kernel signature |
+| Product | 产品 | `夔衡` / `Kuiheng` | kernel name, repo name, `uname -s` |
+| Signature | 内核署名 | `a nightglean kernel · 长夜拾星` | banner credit line |
+
+```console
+$ uname -s
+kuiheng
+```
+
+The vendor name never appears as the product name — not in `uname`, not in the
+repo name, and not on the product line of the boot banner.
+
 [![Build 012](docs/build-012-screenshot.png)](docs/build-012-screenshot.png)
 
 *Build 012 running in QEMU — the ring-3 shell now performs real NGFS file I/O: `write HELLO.TXT` and `cat HELLO.TXT` round-trip data through the filesystem.*
-
-## Naming
-
-Three layers, never mixed:
-
-| Layer | Name | Used in |
-|-------|------|---------|
-| Vendor | `nightglean` / 长夜拾星 | GitHub org, `presents` line, kernel signature |
-| Product | `夔衡` / `Kuiheng` | kernel name, repo name, product line |
-| Signature | `a nightglean kernel · 长夜拾星` | boot banner credit line |
 
 ## Status
 
@@ -46,38 +55,55 @@ Three layers, never mixed:
 # Install dependencies (Ubuntu/Debian)
 sudo apt-get install nasm qemu-system-x86 build-essential
 
-# Build and run
+# Build and run (dev banner, one line)
 make
 make run
+
+# Release banner (six lines: presents / product / signature / slogan / tagline)
+make run-release
+#   or: make BANNER=release && make run
 ```
 
 Expected output:
 
+Dev banner (default, one line):
+
 ```
-NGFS (Kuiheng File System) on 64KB RAM disk:
-  formatted: 128 blocks x 512B, free = 126 blocks
-  create README.TXT -> inode 0
-  create KERNEL.LOG -> inode 1
-  write: README.TXT 52B, KERNEL.LOG 59B
-  readback README.TXT: "nightglean OS - 2026 ..." MATCH
-  DIRECTORY:
-    README.TXT  52 bytes
-    KERNEL.LOG  59 bytes
-  delete KERNEL.LOG -> lookup = 0 (0=gone), free = 125
-CR0 = 0x00000011  (PG=1, PE=1) | NGFS + PMM + Heap OK
+夔衡 Kuiheng 0.1.0 — a nightglean kernel
+================================================================================
+NGFS (Kuiheng File System) 128 blk x 512B, free = 126 blocks
+  create inode 0/1  write 41/59B  readback MATCH  rm=1 free=125
+CR0 = 0x80000011  (PG=1, PE=1) | NGFS + PMM + Heap OK
+USER SHELL (ring3, preemptive with bg process) - type help
 
 SHELL=proc0  BG=proc1  bg_counter=836  sw=144/144
-USER SHELL (ring3, preemptive with bg process) - type help
 
 kuiheng> write HELLO.TXT ngfs file i/o rocks
 Wrote 19 bytes to HELLO.TXT
 kuiheng> cat HELLO.TXT
 ngfs file i/o rocks
-nightglean>
-  [A] counter: 96       << running
-  [B] counter: 96       << running
-  [C] counter: 96       << running
+kuiheng> uname
+kuiheng
+kuiheng>
 ```
+
+Release banner (`make BANNER=release`), six lines, with the UTF-8 copy also sent
+to COM1:
+
+```
+nightglean presents
+
+夔衡 Kuiheng 0.1.0
+a nightglean kernel · 长夜拾星
+夔鼓一响，雷霆有律。
+2026 — redefining the OS.
+```
+
+> **Font note.** VGA text mode (80×25 / CP437) has no glyph for `夔`, so the
+> product line falls back to `Kuiheng (夔衡) 0.1.0` — ASCII first, readable even
+> when the CJK glyphs are missing. Build with `STRICT_ASCII=1` for plain
+> `Kuiheng 0.1.0`, or read the serial console (`-serial stdio`, the default in
+> `make run`) for the exact UTF-8 bytes.
 
 ## Architecture
 
@@ -115,7 +141,7 @@ kernel_entry.asm (32-bit) -> kernel.c
   │    => any ring-3 access raises #PF (hardware-enforced boundary).
   │  - Only user code/string/stack pages are U/S=1.
   │  - SYS_PRINT validates EBX buffer is inside a user page; passing
-  │    0xB8000 (VGA) returns 0xFFFFFFFE without dereferencing it.
+  │    0xB8000 (VGA) returns -EFAULT (0xFFFFFFF2) without dereferencing it.
   │
   │  Build 009 MULTI-PROCESS:
   │  - process_init() builds 2 page directories, each with its own PDE[0]
@@ -155,6 +181,20 @@ kernel_entry.asm (32-bit) -> kernel.c
   │  - CRITICAL: the private data page vaddr must sit ABOVE kernel .bss
   │    and never overlap kernel stacks/user stack, or the per-process PT
   │    remap aliases kernel globals (kputc/kprint) -> syscalls silently fail.
+  │
+  │  Build 013 NAMING + FAULT ISOLATION:
+  │  - Naming ladder lives in src/version.h (KH_VERSION / KH_SYSNAME /
+  │    KH_PRODUCT_* / KH_VENDOR_* / KH_SIGNATURE_*); uname -s == "kuiheng".
+  │  - Boot banner has two builds: dev (1 line) and release (6 lines).
+  │  - syscall_valid_user_range(): hard 4KB cap, no wrap, no cross-page
+  │    span; errors are -errno (SYS_EINVAL / SYS_EFAULT / SYS_ENOSYS).
+  │  - FD and enum indexes are range-checked at the syscall layer before
+  │    they reach fs_*.
+  │  - Vectors 0..31 get real stubs; exception_isr() checks CPL:
+  │      CPL 3 -> kill the process, free its private page, resume the next
+  │                live one (kernel keeps running);
+  │      CPL 0 -> unchanged panic path (no silent recovery on kernel bugs).
+  │  - `killbg` shell command faults process 1 on its next slice to demo it.
 ```
 
 ## Repository Layout
@@ -175,6 +215,7 @@ kuiheng-kernel/
 │   ├── syscall_asm.asm    # Syscall stub + ring3 user program
 │   ├── process.c / .h     # Per-process page directories (CR3 address spaces)
 │   ├── keyboard.c / .h    # PS/2 keyboard driver (IRQ1, scancode -> ASCII)
+│   ├── version.h          # Naming ladder + version (single source of truth)
 │   └── linker.ld          # Linker script (kernel at 0x10000, exports _kernel_end)
 ├── docs/                  # VISION + build screenshots
 ├── Makefile
@@ -197,8 +238,8 @@ kuiheng-kernel/
 | Scheduler | Preemptive round-robin, software context switch |
 | Filesystem | NGFS — RAM disk, superblock + inodes + bitmap |
 | Privileges | Ring 0 kernel + ring 3 user (GDT DPL3 segments) |
-| System calls | `int 0x80` gate → dispatch (SYS_PRINT, SYS_GETPID, SYS_EXIT) |
-| Isolation | U/S paging (kernel supervisor-only) + syscall arg validation |
+| System calls | `int 0x80` gate → dispatch (SYS_PRINT … SYS_WRITE), `-errno` returns |
+| Isolation | U/S paging (kernel supervisor-only) + syscall arg validation + #PF/#GP process kill |
 | Multi-process | Independent CR3 page directories per process |
 | Preemption | PIT timer preempts ring3, save/restore ESP + CR3, round-robin |
 | Keyboard | PS/2 driver, IRQ1, scancode set 1 → ASCII ring buffer |
@@ -223,6 +264,7 @@ kuiheng-kernel/
 | 010 | 2026-12-12 | Preemptive process scheduling — PIT preempts ring3, CR3 round-robin |
 | 011 | 2026-12-13 | Interactive shell — keyboard IRQ1, SYS_GETC/PUTC/EXEC, ring3 line editor |
 | 012 | 2026-12-13 | File I/O — SYS_LS/CAT/WRITE, shell `ls`/`cat`/`write` on real NGFS |
+| 013 | 2026-12-13 | Naming layering (`nightglean` → 夔衡 Kuiheng) + user-fault isolation |
 
 ## Vision
 

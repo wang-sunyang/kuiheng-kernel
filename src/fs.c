@@ -1,5 +1,5 @@
 /* ============================================================
- *  nightglean kernel - NGFS (nightglean File System)
+ *  夔衡 Kuiheng - NGFS (Kuiheng File System)
  *  Build 006
  *
  *  A minimal but real filesystem on a RAM disk:

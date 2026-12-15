@@ -1,5 +1,5 @@
 /* ============================================================
- *  nightglean kernel - Kernel heap interface
+ *  夔衡 Kuiheng - Kernel heap interface
  *  Build 004
  * ============================================================ */
 #ifndef NG_HEAP_H
