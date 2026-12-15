@@ -77,11 +77,15 @@ Build 013 is verified on GitHub Actions end to end, not just locally.
 | `kernel.img` | dev 29,696 B · release 29,696 B (1 boot + 57 kernel sectors) |
 | Boot | QEMU 22.8.2 — dev 15 passed / 0 failed · release 20 passed / 0 failed |
 | Keymap | 104 / 104 scancodes exact |
+| Reproducibility | `debian:12` container (gcc 12.2.0, GNU ld 2.40) — two consecutive builds byte-identical, and all four sha256 match the local Debian 12 baseline |
 
 Known limits:
-- **Not byte-reproducible** — the four artifact sha256 differ from the local Debian 12 / gcc 12.2.0
-  baseline because the runner ships a different gcc. Size, structure, boot and keymap criteria all pass.
-- **QEMU only** — real-hardware UEFI boot, keyboard debounce and GPU timing are not covered.
+- **Hardware boot is still untested** — the image is a plain BIOS/MBR boot sector
+  (`src/boot.asm`: `org 0x7C00`, 16-bit real mode), with no EFI partition and no 64-bit entry.
+  It boots only with CSM / Legacy Boot enabled; booting on UEFI-only firmware needs a new EFI
+  loader, which is new work and not part of Build 013. Keyboard debounce and GPU timing are
+  likewise uncovered by QEMU. Procedure and PASS/FAIL criteria:
+  [`docs/REAL-HARDWARE-VERIFICATION.md`](docs/REAL-HARDWARE-VERIFICATION.md).
 - **CI write-back stays off** (`ALLOW_WRITEBACK`), so a green run never overwrites the verified chain.
 ## Quick Start
 

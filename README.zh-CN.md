@@ -75,11 +75,13 @@ Build 013 是在 GitHub Actions 上端到端验过的，不只是本地跑通。
 | `kernel.img` | dev 29,696 B · release 29,696 B（1 boot + 57 kernel 扇区） |
 | 启动 | QEMU 22.8.2——dev 15 passed / 0 failed · release 20 passed / 0 failed |
 | 键位 | 104 / 104 精确匹配 |
+| 逐字节可复现 | `debian:12` 容器（gcc 12.2.0、GNU ld 2.40）——连跑两遍逐字节一致，且四个产物 sha256 与本地 Debian 12 基线完全相同 |
 
 已知限制：
-- **逐字节不可复现**——四个产物的 sha256 与本地 Debian 12 / gcc 12.2.0 基线不一致，原因是 runner
-  的 gcc 版本不同。大小、结构、启动、键位四项判据均通过。
-- **仅 QEMU**——真机 UEFI 引导、键盘去抖、显卡时序未覆盖。
+- **真机引导仍未验证**——镜像是纯 BIOS/MBR 引导扇区（`src/boot.asm`：`org 0x7C00`、16 位实模式），
+  没有 EFI 分区、没有 64 位入口，只能在开启 CSM / Legacy Boot 的机器上启动；要在纯 UEFI 固件上
+  引导需另写 EFI 引导程序，属新功能，不在 Build 013 范围。键盘去抖与显卡时序同样未被 QEMU 覆盖。
+  验证步骤与 PASS/FAIL 判据见 [`docs/REAL-HARDWARE-VERIFICATION.md`](docs/REAL-HARDWARE-VERIFICATION.md)。
 - **CI 回写默认关闭**（`ALLOW_WRITEBACK`），绿灯不会覆盖已验收的链。
 ## 快速开始
 
