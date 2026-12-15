@@ -3,6 +3,7 @@ name: kuiheng-build013
 # 夔衡 Kuiheng — Build 013 的补丁序列在 GitHub 上真跑一遍。
 # 输入：.kuiheng-ci/chunk-*（xz 压缩的 0001–0012 补丁序列 + 验收脚本，base64 分片）
 # 不做的事：不改仓库名，不动 master。
+# 重放基线：固定 Build 012 末尾 6e8c0cb5e7cd835751d179ae1441b166e52facba（PATCH_BASE_SHA），不跟随 origin/master。
 # 环境：GitHub 托管的 ubuntu-24.04 + QEMU（TCG，无物理机）。
 
 on:
@@ -17,6 +18,9 @@ env:
   BRANCH: build013-0001-0012
   TREE_WANT: 987326865a51b8b410a652c818d216fdfbbfaee5
   PAYLOAD_SHA: 6b3fe4308fc8f47d5cfc8f6d41403bf59af88484a60aaf484876e39029c55642
+  # 补丁重放基线：Build 012 的最后一次提交，也是补丁系列 0001 的 parent。
+  # 不跟随 origin/master —— master 会继续前进，基线浮动会让 0001 必然冲突。
+  PATCH_BASE_SHA: 6e8c0cb5e7cd835751d179ae1441b166e52facba
 
 jobs:
   build-and-boot:
@@ -49,13 +53,16 @@ jobs:
           echo "补丁数: $(ls /tmp/in/series/*.patch | wc -l)"
           ls /tmp/in/tools
 
-      - name: 从 master 依次 git am 0001–0012
+      - name: 从 Build 012 基线依次 git am 0001–0012
         run: |
           set -euo pipefail
           git config user.name  nightglean
           git config user.email dev@nightglean.dev
           git fetch --no-tags origin master
-          git reset --hard -q origin/master
+          # 重放基线固定为 Build 012 末尾（补丁系列的 parent），不跟浮动的主线走。
+          # master 后续的 docs 提交改的正是 README / README.zh-CN / docs/VISION 开头，
+          # 与 0001 撞同一批行；基线若跟 master，重放第 1 步就冲突，tree 判据永久失效。
+          git reset --hard -q $PATCH_BASE_SHA
           n=0
           for p in /tmp/in/series/*.patch; do
             n=$((n+1))
@@ -68,7 +75,7 @@ jobs:
             fi
           done
           echo "已应用 $n 个补丁"
-          git log --oneline origin/master..HEAD | cat
+          git log --oneline "$PATCH_BASE_SHA"..HEAD | cat
           T=$(git rev-parse HEAD^{tree})
           echo "树 hash: $T"
           [ "$T" = "$TREE_WANT" ] || { echo "::error::树 hash 与参考 $TREE_WANT 不一致"; exit 1; }
