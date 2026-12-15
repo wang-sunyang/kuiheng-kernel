@@ -117,22 +117,28 @@ def main():
             raise SystemExit(1)
 
         serial = open(os.path.join(work, 'serial.log'), 'rb').read().decode('utf-8', 'replace')
+        # build-013：引导路径会在 banner 之前先打一行 "BOOT: ..."（BIOS/VGA 或 UEFI/GOP）。
+        # banner 判据只针对 banner 本身，先把这行前缀剔除，避免把引导路径误判成 banner 多行。
+        banner = '\n'.join(l for l in serial.splitlines() if not l.startswith('BOOT: ')).strip()
         rows = h.rows()
         if a.expect in ('dev', 'release'):
+            check('banner: 串口先声明引导路径（BOOT: ...）',
+                  any(l.startswith('BOOT: ') for l in serial.splitlines()),
+                  repr(serial[:40]))
             check('banner: 串口带 UTF-8「夔衡 Kuiheng 0.1.0」', '夔衡 Kuiheng 0.1.0' in serial,
                   repr(serial.splitlines()[0]) if serial else 'serial empty')
             check('banner: 串口带内核署名 a nightglean kernel', 'a nightglean kernel' in serial)
             if a.expect == 'dev':
-                check('banner(dev): 单行 + em dash', '— a nightglean kernel' in serial
-                      and len(serial.strip().splitlines()) == 1, repr(serial))
+                check('banner(dev): 单行 + em dash', '— a nightglean kernel' in banner
+                      and len(banner.splitlines()) == 1, repr(banner))
                 check('banner(dev): VGA row0 是产品行', 'Kuiheng 0.1.0' in rows[0], rows[0].rstrip())
             else:
                 check('banner(release): 首行是厂牌 nightglean presents',
-                      serial.startswith('nightglean presents'), repr(serial[:40]))
+                      banner.startswith('nightglean presents'), repr(banner[:40]))
                 check('banner(release): 六行 + slogan + tagline',
-                      '夔鼓一响，雷霆有律。' in serial and 'redefining the OS.' in serial
-                      and len(serial.strip().splitlines()) == 6,
-                      'lines=%d' % len(serial.strip().splitlines()))
+                      '夔鼓一响，雷霆有律。' in banner and 'redefining the OS.' in banner
+                      and len(banner.splitlines()) == 6,
+                      'lines=%d' % len(banner.splitlines()))
                 # 0007：发布版引导页改走 VGA 13h 图形模式自绘，文本行断言
                 # 已不再适用，改为对真实显存（0xA0000, 64000 B）的断言：
                 #   1) 停留窗口内确实是 13h（screendump 出 320x200）
@@ -221,7 +227,8 @@ def main():
             json.dumps({'pass': len(results) - len(bad), 'fail': len(bad),
                         'checks': results}, indent=2, ensure_ascii=False))
         print('\n%d passed, %d failed' % (len(results) - len(bad), len(bad)))
-    sys.exit(rc)
+    # build-013：失败必须反映到退出码，否则 CI 打印 FAIL 却仍判绿（漏报）。
+    sys.exit(1 if bad else rc)
 
 
 if __name__ == '__main__':
