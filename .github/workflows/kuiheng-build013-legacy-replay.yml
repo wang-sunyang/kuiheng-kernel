@@ -68,8 +68,23 @@ jobs:
         with:
           fetch-depth: 0
 
-      - name: 暂存工作流文件（收尾要跟补丁一起提交）
-        run: cp .github/workflows/kuiheng-build013.yml /tmp/wf.yml
+      - name: 暂存工作流名册（收尾要跟补丁一起提交）
+        run: |
+          set -euo pipefail
+          mkdir -p /tmp/wf
+          # 按目录里实际存在的 workflow 遍历，不写死文件名。
+          # 旧写法写死 kuiheng-build013.yml；主线把它拆成
+          # kuiheng-build013-uefi.yml + kuiheng-build013-legacy-replay.yml 后
+          # 该文件已删除，这一步就会 cp: cannot stat 直接失败，
+          # 后面装工具链、解补丁、git am、构建、QEMU 全部 skipped。
+          shopt -s nullglob
+          n=0
+          for f in .github/workflows/*.yml; do
+            cp "$f" /tmp/wf/
+            echo "暂存 $(basename "$f")"
+            n=$((n + 1))
+          done
+          [ "$n" -gt 0 ] || { echo "::error::.github/workflows 下没有可暂存的工作流"; exit 1; }
 
       - name: 装工具链 nasm / gcc-12 / QEMU
         run: |
@@ -210,9 +225,11 @@ jobs:
         run: |
           set -euo pipefail
           mkdir -p .github/workflows tools/verify
-          cp /tmp/wf.yml .github/workflows/kuiheng-build013.yml
+          # 之前这里只还原单个 kuiheng-build013.yml；现在按暂存名册整体还原，
+          # 回写后的分支才能自带完整的工作流集合。
+          cp /tmp/wf/*.yml .github/workflows/
           cp /tmp/in/tools/*.py tools/verify/
-          git add .github/workflows/kuiheng-build013.yml tools/verify
+          git add .github/workflows tools/verify
           git -c user.name=nightglean -c user.email=dev@nightglean.dev commit -q \
             -m "ci: Build 013 在 Actions 上复跑 0001–0012 的构建与 QEMU 启动验收 [skip ci]"
           git log --oneline -3 | cat
