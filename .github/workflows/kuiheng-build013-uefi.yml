@@ -32,11 +32,14 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 40
     steps:
-      # 修复 C2（部分）：第三方 action 用 tag 而不是 commit SHA 固定，
-      # tag 可以被上游改指向，供应链上属于可变引用。要彻底堵住得换成
-      # `@<40 位 commit SHA>  # v5` 的形式；此处不写死 SHA，避免填进一个
-      # 未经验证的值反而制造假安全，留作发布前的显式动作。
-      - uses: actions/checkout@v5
+      # 修复 C2（已闭环）：第三方 action 全部钉到 40 位 commit SHA。
+      # tag 是可变引用，上游可以把 v5 改指向任意 commit，走 tag 等于把
+      # CI 的执行权交给上游账号。下面两个 SHA 取自官方仓库当前指向，
+      # 并已核对 commit 落在官方仓库历史内。
+      #   actions/checkout          v5.1.0 = fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
+      #   actions/upload-artifact   v6.0.0 = b7c566a772e6b6bfb58ed0dc250532a479d7789f
+      # 升级方式：人工改 SHA + 同步行尾注释，不回到 @vN 浮动形式。
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09  # v5.1.0
         with:
           fetch-depth: 0
 
@@ -217,7 +220,7 @@ jobs:
           cp toolchain-versions.txt out/ 2>/dev/null || true
           ls -l out || true
 
-      - uses: actions/upload-artifact@v6
+      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f  # v6.0.0
         if: always()
         with:
           name: kuiheng-build013-uefi-artifacts
