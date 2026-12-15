@@ -154,7 +154,10 @@ jobs:
           name: kuiheng-build013-artifacts
           path: out/
 
-      - name: 回写分支（12 个补丁提交 + 工作流与验收脚本）
+      # 回写会把分支强制覆盖为 CI 现场链，默认关闭，避免覆盖已验收的本地重写链。
+      # 确需回写时，在仓库 Settings → Variables 里设 ALLOW_WRITEBACK=true 再手动触发。
+      - name: 回写分支（12 个补丁提交 + 工作流与验收脚本，默认跳过）
+        if: ${{ vars.ALLOW_WRITEBACK == 'true' }}
         run: |
           set -euo pipefail
           mkdir -p .github/workflows tools/verify
