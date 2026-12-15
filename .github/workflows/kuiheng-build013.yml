@@ -5,6 +5,14 @@ name: kuiheng-build013
 # 不做的事：不改仓库名，不动 master。
 # 重放基线：固定 Build 012 末尾 6e8c0cb5e7cd835751d179ae1441b166e52facba（PATCH_BASE_SHA），不跟随 origin/master。
 # 环境：GitHub 托管的 ubuntu-24.04 + QEMU（TCG，无物理机）。
+#
+# Build 014 变更（本文件 v2）：
+#   1. actions/checkout@v4 → v5、actions/upload-artifact@v4 → v6，消除 Node 20 弃用警告。
+#      两者均要求 runner ≥ 2.327.1，GitHub 托管 ubuntu-24.04 已满足。
+#   2. 新增 reproducible-build job：在 debian:12 容器里连跑两遍构建，
+#      校验「同一工具链两次构建 sha256 完全一致」；并与本机 Debian 12 / gcc 12.2.0
+#      基准 sha256 对照，达成逐字节可复现。宿主 ubuntu-24.04 的 gcc-12 是 12.3.0，
+#      与本机基线不同源，故不用它做可复现判据。
 
 on:
   push:
@@ -21,13 +29,18 @@ env:
   # 补丁重放基线：Build 012 的最后一次提交，也是补丁系列 0001 的 parent。
   # 不跟随 origin/master —— master 会继续前进，基线浮动会让 0001 必然冲突。
   PATCH_BASE_SHA: 6e8c0cb5e7cd835751d179ae1441b166e52facba
+  # 可复现判据基准（Debian 12 / gcc 12.2.0 / binutils 2.40 / nasm 2.16.01 本机实测）
+  BASE_DEV_KERNEL: c528a26d86fc9c6491314208c4e3a44d54cba514efcdf5aa206c3fa7af96565b
+  BASE_DEV_IMG: b8b199dfed5ac39c52420e618b7e2df33cecb8a79e94363356618a9ea22b7255
+  BASE_REL_KERNEL: 57a9fd19e9204e7628efe19d042971097ceae6c965a6f0851c54d3bee5ddeed6
+  BASE_REL_IMG: 96255bae2e583364e72ff3126fd04dcf614b7133e81fa1dd89bc19cbddd9ecd8
 
 jobs:
   build-and-boot:
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
         with:
           fetch-depth: 0
 
@@ -41,6 +54,7 @@ jobs:
           sudo apt-get install -y -qq nasm gcc-12 gcc-12-multilib qemu-system-x86 xz-utils python3
           nasm -v
           gcc-12 --version | head -1
+          ld --version | head -1
           qemu-system-i386 --version | head -1
 
       - name: 解出补丁序列并校验完整性
@@ -127,12 +141,13 @@ jobs:
           done
           echo
           echo "== sha256 对照（基准：Debian 12 / gcc 12.2.0 本机实测）=="
-          cmp_hash /tmp/dev-kernel.bin      c528a26d86fc9c6491314208c4e3a44d54cba514efcdf5aa206c3fa7af96565b
-          cmp_hash /tmp/dev-kuiheng.img     b8b199dfed5ac39c52420e618b7e2df33cecb8a79e94363356618a9ea22b7255
-          cmp_hash /tmp/release-kernel.bin  57a9fd19e9204e7628efe19d042971097ceae6c965a6f0851c54d3bee5ddeed6
-          cmp_hash /tmp/release-kuiheng.img 96255bae2e583364e72ff3126fd04dcf614b7133e81fa1dd89bc19cbddd9ecd8
+          cmp_hash /tmp/dev-kernel.bin      $BASE_DEV_KERNEL
+          cmp_hash /tmp/dev-kuiheng.img     $BASE_DEV_IMG
+          cmp_hash /tmp/release-kernel.bin  $BASE_REL_KERNEL
+          cmp_hash /tmp/release-kuiheng.img $BASE_REL_IMG
           echo
           echo "注：runner 的 gcc 若与本机不同，字节可能变（大小与结构才是硬判据）。"
+          echo "    逐字节可复现判据见 reproducible-build job（debian:12 容器）。"
           exit $fail
 
       - name: QEMU 启动验收（信息性，runner 的 QEMU 与基准 7.2.22 不同）
@@ -155,7 +170,7 @@ jobs:
           cp /tmp/build-dev.log /tmp/build-release.log out/ 2>/dev/null || true
           ls -l out || true
 
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v6
         if: always()
         with:
           name: kuiheng-build013-artifacts
@@ -175,3 +190,54 @@ jobs:
             -m "ci: Build 013 在 Actions 上复跑 0001–0012 的构建与 QEMU 启动验收 [skip ci]"
           git log --oneline -3 | cat
           git push --force origin HEAD:refs/heads/$BRANCH
+
+  # ── 逐字节可复现：固定 Debian 12 工具链，连跑两遍比对 ──
+  # 本机基准来自 Debian 12 / gcc 12.2.0 / binutils 2.40 / nasm 2.16.01。
+  # 宿主 ubuntu-24.04 的 gcc-12 实际是 12.3.0，不同源必然 DIFF，故用容器对齐基线。
+  reproducible-build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          fetch-depth: 0
+
+      - name: 解出补丁序列并校验完整性
+        run: |
+          set -euo pipefail
+          cat .kuiheng-ci/chunk-* | base64 -d > /tmp/payload.tar.xz
+          echo "$PAYLOAD_SHA  /tmp/payload.tar.xz" | sha256sum -c -
+          mkdir -p /tmp/in
+          tar -xJf /tmp/payload.tar.xz -C /tmp/in
+
+      - name: 从 Build 012 基线依次 git am 0001–0012
+        run: |
+          set -euo pipefail
+          git config user.name  nightglean
+          git config user.email dev@nightglean.dev
+          git fetch --no-tags origin master
+          git reset --hard -q $PATCH_BASE_SHA
+          n=0
+          for p in /tmp/in/series/*.patch; do
+            n=$((n+1))
+            git am --keep-cr -q "$p" || { echo "::error::git am 在第 $n 步失败"; exit 1; }
+          done
+          T=$(git rev-parse HEAD^{tree})
+          [ "$T" = "$TREE_WANT" ] || { echo "::error::树 hash 不一致"; exit 1; }
+          echo "树 hash 一致: $T"
+
+      - name: 固定工具链（debian:12）连跑两遍构建并比对
+        run: |
+          set -euo pipefail
+          chmod +x tools/ci/repro_debian12.sh
+          docker pull -q debian:12
+          docker run --rm \
+            -v "$PWD:/w" -w /w \
+            -e BASE_DEV_KERNEL -e BASE_DEV_IMG -e BASE_REL_KERNEL -e BASE_REL_IMG \
+            debian:12 bash tools/ci/repro_debian12.sh
+
+      - uses: actions/upload-artifact@v6
+        if: always()
+        with:
+          name: kuiheng-repro-evidence
+          path: out-repro/
