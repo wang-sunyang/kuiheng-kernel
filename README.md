@@ -27,9 +27,9 @@ kuiheng
 The vendor name never appears as the product name — not in `uname`, not in the
 repo name, and not on the product line of the boot banner.
 
-[![Build 014](docs/build-014-screenshot.png)](docs/build-014-screenshot.png)
+[![Build 015](docs/build-015-screenshot.png)](docs/build-015-screenshot.png)
 
-*Build 014 running in QEMU — a ring-3 process faults (`killbg`), the kernel isolates and auto-respawns it; the status line's `rs=1` proves self-healing while the shell keeps running.*
+*Build 015 running in QEMU — observability commands: `ps` dumps the process table, `uptime` reports runtime, and `stats` shows per-syscall audit counters.*
 
 
 ### Repo name and sysname
@@ -62,6 +62,7 @@ The two can never drift apart: `kuiheng-kernel` minus the `-kernel` suffix is ex
 - [x] File I/O syscalls — shell `ls`/`cat`/`write` operate on real NGFS files
 - [x] User-fault isolation — a faulting ring3 process is reaped, the kernel keeps running
 - [x] Process auto-respawn — a killed user process is safely reset and rescheduled (self-healing)
+- [x] Observability — `ps` process table, `uptime`, and per-syscall audit counters (`stats`)
 - [x] Programmable banner — release boot screen drawn in VGA mode 13h from glyph records
 - [x] Text-mode CJK fallback — 夔衡 16×16 double-cell glyphs burned into the VGA font
 - [x] UEFI boot — PE32+ EFI application `BOOTX64.EFI` with GOP framebuffer output, runs on UEFI-only firmware without CSM (Build 13)
@@ -285,6 +286,14 @@ kernel_entry.asm (32-bit) -> kernel.c
   │    another process's stack.  Then the revived slot is schedulable again.
   │  - Status line shows `rs=` (respawn count); `killbg` now demonstrates
   │    fault -> isolate -> auto-respawn -> resume, not permanent death.
+  │
+  │  Build 015 OBSERVABILITY:
+  │  - syscall_dispatch() bumps a per-syscall counter on EVERY call
+  │    (including unknown numbers) -> `stats` prints the audit table.
+  │  - `process_info(idx, out)` exposes a read-only snapshot (alive,
+  │    is_current, switches, respawns, last fault vec/eip) -> `ps` table.
+  │  - `uptime` = timer_ticks / 100 (PIT runs at 100Hz).
+  │  - All new syscalls are kernel read-only; no user buffer is dereferenced.
 ```
 
 ## Repository Layout
@@ -361,6 +370,7 @@ kuiheng-kernel/
 | 012 | 2026-12-13 | File I/O — SYS_LS/CAT/WRITE, shell `ls`/`cat`/`write` on real NGFS |
 | 013 | 2026-12-15 | Syscall argument safety, boot crash fix, PS/2 set-1 keymap, `uname -s` index fix, VGA mode 13h banner, GETPID, shift/caps layers, 64-bit background counter, 16×16 CJK fallback — merged into `master` via PR #1; then UEFI boot — PE32+ EFI application with GOP framebuffer output, UEFI memory map translated to E820, 64->32-bit shim, UEFI-only firmware boots without CSM, same `kernel.bin` serves both paths |
 | 014 | 2026-12-15 | Process auto-respawn — reentrant `process_reset`, deferred safe respawn on the next timer tick, `rs=` counter; `killbg` demo now faults → isolates → revives → reschedules |
+| 015 | 2026-12-15 | Observability — `ps` process table, `uptime` (PIT ticks), `SYS_PS/SYS_UPTIME/SYS_STATS`, per-syscall audit counters |
 
 ## Vision
 

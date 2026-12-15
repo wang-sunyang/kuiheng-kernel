@@ -32,6 +32,18 @@ unsigned int process_kernel_cr3(void);
 int process_current_pid(void);
 char *process_private_page(int idx);
 
+/* --- Build 015: observability (read-only snapshot) --- */
+struct proc_info {
+    int  alive;
+    int  is_current;
+    unsigned int switches;
+    unsigned int respawns;
+    unsigned int fault_vec;
+    unsigned int fault_eip;
+};
+/* Fill *out with a snapshot of process idx. Returns 0 on success. */
+int process_info(int idx, struct proc_info *out);
+
 /* --- Build 010: preemptive scheduling --- */
 /* Set process_mode and iret into process 0 (never returns). */
 void process_sched_start(void);

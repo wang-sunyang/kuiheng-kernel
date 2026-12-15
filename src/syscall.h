@@ -23,6 +23,9 @@
 #define SYS_LS      6          /* list NGFS directory (kernel prints) */
 #define SYS_CAT     7          /* EBX = char* name, ECX = namelen -> print file */
 #define SYS_WRITE   8          /* EBX = char* "name text", ECX = len -> write file */
+#define SYS_PS      9          /* print process table */
+#define SYS_UPTIME 10          /* returns uptime in seconds */
+#define SYS_STATS  11          /* print syscall audit counters */
 
 /* ============================================================
  *  Build 013: 统一错误返回

@@ -374,6 +374,21 @@ unsigned int process_kernel_cr3(void) { return kernel_cr3; }
  * 不改任何调度决策，只是把 current_proc 这个已有状态读出来。
  * 0 保留给内核（用户进程永远不会拿到 0）。 */
 int process_current_pid(void) { return current_proc + 1; }
+
+/* Build 015: read-only process snapshot for the `ps` syscall. */
+int process_info(int idx, struct proc_info *out)
+{
+    if (idx < 0 || idx >= MAX_PROCESSES || !out) return -1;
+    struct process_space *s = &spaces[idx];
+    out->alive      = s->alive;
+    out->is_current = (idx == current_proc) ? 1 : 0;
+    out->switches   = s->switches;
+    out->respawns   = s->respawns;
+    out->fault_vec  = s->fault_vec;
+    out->fault_eip  = s->fault_eip;
+    return 0;
+}
+
 char *process_private_page(int idx)
 {
     if (idx < 0 || idx >= MAX_PROCESSES) return 0;

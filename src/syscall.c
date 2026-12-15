@@ -17,6 +17,62 @@ static putc_fn  kputc  = 0;
 void syscall_set_print(print_fn fn) { kprint = fn; }
 void syscall_set_putc(putc_fn fn)  { kputc = fn; }
 
+/* ============================================================
+ *  Build 015: syscall audit counters.  Every syscall_dispatch call
+ *  bumps its slot once; the kernel never exposes these for writing.
+ * ============================================================ */
+#define SYSCALL_AUDIT_SLOTS 16
+static unsigned int syscall_counts[SYSCALL_AUDIT_SLOTS];
+
+static void print_uint(unsigned int v)
+{
+    char b[12]; int n = 0;
+    if (!v) b[n++] = '0';
+    while (v) { b[n++] = '0' + (v % 10); v /= 10; }
+    while (n) kprint(&b[--n], 1);
+}
+
+/* `ps`: dump the process table through kprint. */
+static void cmd_ps(void)
+{
+    static const char hdr[] = "\n PID  ST  SWITCH  RS  FAULT  EIP\n";
+    kprint(hdr, sizeof(hdr) - 1);
+    for (int i = 0; i < MAX_PROCESSES; i++) {
+        struct proc_info pi;
+        if (process_info(i, &pi) != 0) continue;
+        kprint("  ", 2);
+        print_uint((unsigned int)(i + 1));
+        kprint(pi.is_current ? "  *" : "   ", 3);
+        kprint(pi.alive ? " R " : " D ", 3);
+        print_uint(pi.switches); kprint("  ", 2);
+        print_uint(pi.respawns); kprint("  ", 2);
+        print_uint(pi.fault_vec); kprint("  ", 2);
+        print_uint(pi.fault_eip); kprint("\n", 1);
+    }
+}
+
+/* `stats`: per-syscall call counts.  Names are fixed, never user strings. */
+static void cmd_stats(void)
+{
+    static const char names[SYSCALL_AUDIT_SLOTS][10] = {
+        "PRINT", "GETPID", "EXIT", "GETC", "PUTC", "EXEC",
+        "LS", "CAT", "WRITE", "PS", "UPTIME", "STATS"
+    };
+    static const char title[] = "\nSYSCALL AUDIT (calls since boot)\n";
+    kprint(title, sizeof(title) - 1);
+    for (int i = 0; i < SYSCALL_AUDIT_SLOTS; i++) {
+        if (!syscall_counts[i]) continue;
+        kprint("  ", 2);
+        const char *nm = names[i][0] ? names[i] : "?";
+        unsigned int nlen = 0;
+        while (nlen < 9 && nm[nlen]) nlen++;
+        kprint(nm, nlen);
+        kprint("  ", 2);
+        print_uint(syscall_counts[i]);
+        kprint("\n", 1);
+    }
+}
+
 /* --- tiny command interpreter for the user shell (Build 011) --- */
 static int str_eq(const char *a, const char *b, unsigned int n)
 {
@@ -155,7 +211,8 @@ static unsigned int sys_exec(const char *cmd, unsigned int len)
     if (str_eq(cmd, "help", len)) {
         static const char s[] =
             "\nCommands: help  uname  ver  whoami  ls  cat <file>\n"
-            "          write <file> <text>  echo <text>  killbg (respawn demo)\n";
+            "          write <file> <text>  echo <text>  killbg (respawn demo)\n"
+            "          ps  uptime  stats  (observability)\n";
         kprint(s, sizeof(s) - 1);
         return 1;
     }
@@ -175,13 +232,22 @@ static unsigned int sys_exec(const char *cmd, unsigned int len)
     if (str_eq(cmd, "ver", len)) {
         static const char s[] =
             "\n" KH_PRODUCT_CJK " " KH_PRODUCT_ASCII " " KH_VERSION
-            " - Build 014 - ring3 shell + NGFS + crash auto-respawn\n";
+            " - Build 015 - ring3 shell + NGFS + respawn + observability\n";
         kprint(s, sizeof(s) - 1);
         return 1;
     }
     if (str_eq(cmd, "whoami", len)) {
         static const char s[] = "\nuser@" KH_SYSNAME " (uid 1000, ring 3)\n";
         kprint(s, sizeof(s) - 1);
+        return 1;
+    }
+    /* Build 015: observability commands. */
+    if (str_eq(cmd, "ps", len)) { cmd_ps(); return 1; }
+    if (str_eq(cmd, "stats", len)) { cmd_stats(); return 1; }
+    if (str_eq(cmd, "uptime", len)) {
+        kprint("\nup ", 4);
+        print_uint(timer_ticks / 100u);
+        kprint("s\n", 2);
         return 1;
     }
     /* Build 013 验收 / Build 014 自愈演示：让后台进程下一次运行时 #PF。
@@ -303,6 +369,9 @@ unsigned int syscall_dispatch(unsigned int num, unsigned int a,
                               unsigned int b, unsigned int c)
 {
     (void)c;
+    /* Build 015: audit every call before dispatch (including unknown ones). */
+    if (num < SYSCALL_AUDIT_SLOTS) syscall_counts[num]++;
+
     switch (num) {
     case SYS_PRINT:
         /* Reject pointers that escape the user address space.  Returning
@@ -353,6 +422,18 @@ unsigned int syscall_dispatch(unsigned int num, unsigned int a,
         if (!syscall_valid_user_range(a, b)) return SYS_EFAULT;
         if (b == 0 || b > FS_FILENAME_LEN + 1 + FS_MAX_FILESIZE) return SYS_EINVAL;
         return do_write((const char *)a, b);
+
+    case SYS_PS:
+        cmd_ps();
+        return 0;
+
+    case SYS_UPTIME:
+        /* timer_ticks is the PIT 100Hz counter since boot. */
+        return timer_ticks / 100u;
+
+    case SYS_STATS:
+        cmd_stats();
+        return 0;
 
     case SYS_EXIT:
         /* The assembly stub handles the actual ring3->ring0 return.
