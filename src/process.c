@@ -26,12 +26,16 @@ struct process_space {
     unsigned int fault_vec;                                 /* Build 013: last fault */
     unsigned int fault_err;
     unsigned int fault_eip;
+    unsigned int respawns;                                  /* Build 014: times revived */
 };
 
 static struct process_space spaces[MAX_PROCESSES];
 static unsigned int kernel_cr3 = 0;
 static int current_proc = 0;
 int process_mode = 0;                     /* 1 while preempting user processes */
+/* Build 014: 待重生的进程槽位（-1 = 无）。异常返回时仍站在死进程的内核栈上，
+ * 不能当场 reset；延迟到下一次 timer tick（已切到别的栈）安全重生。 */
+static int respawn_pending = -1;
 
 /* Assembly helper: load an ESP and `popad + iret` into the frame. */
 extern void start_first_task(unsigned int esp);
@@ -146,59 +150,70 @@ static unsigned int build_initial_frame(unsigned int stack_top,
 extern void user_program(void);
 extern void shell_program(void);
 
+/* Build 014: reset ONE process slot into a fresh runnable state.  Reusable
+ * by both first-time init and post-crash respawn.  Caller must ensure it is
+ * safe to rewrite this slot's kernel stack (i.e. we are not running on it). */
+static void process_reset(int p)
+{
+    struct process_space *s = &spaces[p];
+    unsigned int *kpd = (unsigned int *)(unsigned long)kernel_cr3;
+
+    /* If a previous incarnation owned a private page, give it back first. */
+    if (s->private_phys) {
+        pmm_free_page((void *)(unsigned long)s->private_phys);
+        s->private_phys = 0;
+    }
+
+    /* Copy kernel PD (identity mappings for kernel + high RAM). */
+    for (int i = 0; i < 1024; i++) s->pd[i] = kpd[i];
+
+    /* Distinct physical page for this process's private data.
+     * 安全修复 M4：分配失败（PMM 池空）就标为不可调度，绝不往物理 0 写。 */
+    void *page = pmm_alloc_page();
+    s->private_phys = (unsigned int)(unsigned long)page;
+    if (page) {
+        unsigned char *pp = (unsigned char *)page;
+        for (int i = 0; i < 4096; i++) pp[i] = 0;
+        pp[0] = (unsigned char)('A' + p);
+        pp[1] = '\0';
+    }
+
+    /* Build page table for first 4MB. */
+    for (int i = 0; i < 1024; i++) {
+        unsigned int vaddr = i * 4096;
+        unsigned int phys  = vaddr;
+        unsigned int flags = 0x03;               /* supervisor by default */
+        if (vaddr == PROC_PRIVATE_VADDR) {
+            phys = s->private_phys;
+            flags = s->private_phys ? 0x07 : 0x03;
+        } else {
+            unsigned int uflags = user_page_pte_flags(vaddr);
+            if (uflags) flags = uflags;          /* 用户代码段只读；数据/栈可写 */
+        }
+        s->pt[i] = phys | flags;
+    }
+    s->pd[0] = (unsigned int)(unsigned long)s->pt | 0x07;  /* PDE0 -> our PT */
+
+    /* Own kernel stack + initial ring3 frame. */
+    s->kernel_stack_top = PROC_KERNEL_STACK_BASE +
+                          p * PROC_KERNEL_STACK_SIZE + PROC_KERNEL_STACK_SIZE;
+    unsigned int entry = (p == 0) ? (unsigned int)(unsigned long)shell_program
+                                  : (unsigned int)(unsigned long)user_program;
+    s->saved_esp = build_initial_frame(s->kernel_stack_top, entry, PROC_USER_STACK);
+    s->switches   = 0;
+    s->alive      = page ? 1 : 0;
+    s->fault_vec  = 0;
+    s->fault_err  = 0;
+    s->fault_eip  = 0;
+    /* respawns is intentionally preserved across resets. */
+}
+
 void process_init(void)
 {
     kernel_cr3 = read_cr3();
-    unsigned int *kpd = (unsigned int *)(unsigned long)kernel_cr3;
-
     for (int p = 0; p < MAX_PROCESSES; p++) {
-        struct process_space *s = &spaces[p];
-
-        /* Copy kernel PD (identity mappings for kernel + high RAM). */
-        for (int i = 0; i < 1024; i++) s->pd[i] = kpd[i];
-
-        /* Distinct physical page for this process's private data. */
-        /* 安全修复 M4：pmm_alloc_page() 可能返回 0（PMM 池空）。原来不判空，
-         * 于是下面往物理地址 0 写 4096 字节 —— 那是实模式 IVT/BDA，
-         * 并且该进程的运行栈也被指到那里。分配失败就把该进程标为不可调度。 */
-        void *page = pmm_alloc_page();
-        s->private_phys = (unsigned int)(unsigned long)page;
-        if (page) {
-            unsigned char *pp = (unsigned char *)page;
-            for (int i = 0; i < 4096; i++) pp[i] = 0;
-            pp[0] = (unsigned char)('A' + p);
-            pp[1] = '\0';
-        }
-
-        /* Build page table for first 4MB. */
-        for (int i = 0; i < 1024; i++) {
-            unsigned int vaddr = i * 4096;
-            unsigned int phys  = vaddr;
-            unsigned int flags = 0x03;               /* supervisor by default */
-            if (vaddr == PROC_PRIVATE_VADDR) {
-                phys = s->private_phys;
-                /* 没拿到物理页时不能保留 U/S=1：那等于把物理 0 页交给 ring3。 */
-                flags = s->private_phys ? 0x07 : 0x03;
-            } else {
-                unsigned int uflags = user_page_pte_flags(vaddr);
-                if (uflags) flags = uflags;          /* 用户代码段只读；数据/栈可写 */
-            }
-            s->pt[i] = phys | flags;
-        }
-        s->pd[0] = (unsigned int)(unsigned long)s->pt | 0x07;  /* PDE0 -> our PT */
-
-        /* Own kernel stack + initial ring3 frame. */
-        s->kernel_stack_top = PROC_KERNEL_STACK_BASE +
-                              p * PROC_KERNEL_STACK_SIZE + PROC_KERNEL_STACK_SIZE;
-        /* Process 0 = interactive shell; process 1 = background counter. */
-        unsigned int entry = (p == 0) ? (unsigned int)(unsigned long)shell_program
-                                      : (unsigned int)(unsigned long)user_program;
-        s->saved_esp = build_initial_frame(s->kernel_stack_top, entry, PROC_USER_STACK);
-        s->switches = 0;
-        s->alive     = page ? 1 : 0;          /* 分配失败的进程不参与调度 */
-        s->fault_vec = 0;
-        s->fault_err = 0;
-        s->fault_eip = 0;
+        spaces[p].respawns = 0;
+        process_reset(p);
     }
 }
 
@@ -266,6 +281,10 @@ static void show_stats(int active)
     n += u2s(line + n, spaces[0].switches);
     if (n < 74) line[n++] = '/';
     n += u2s(line + n, spaces[1].switches);
+    /* Build 014: 显示后台进程被崩溃后自动重生的次数。 */
+    p = "  rs=";
+    while (*p && n < 78) line[n++] = *p++;
+    n += u2s(line + n, spaces[1].respawns);
     if (n > 76) n = 76;                      /* 行宽硬上限：第 4 列起最多 76 字 */
     while (n < 72) line[n++] = ' ';          /* 补齐，盖掉上一帧的残留 */
     line[n] = 0;
@@ -306,6 +325,17 @@ unsigned int process_timer_tick(unsigned int current_esp)
 {
     /* Save the interrupted process's frame. */
     spaces[current_proc].saved_esp = current_esp;
+
+    /* Build 014: 处理延迟重生。此刻我们在"当前进程"的内核栈上（timer ISR
+     * 的 pushad 帧在这里），pending 是上一个被 kill 的进程，两者不同 ——
+     * 可以安全地重置它的页表/私有页/初始帧。重生后它 alive=1，会被下面
+     * 的轮转自然调度到，于是崩溃进程自动复活。 */
+    if (respawn_pending >= 0 && respawn_pending != current_proc) {
+        int rp = respawn_pending;
+        respawn_pending = -1;
+        process_reset(rp);
+        spaces[rp].respawns++;
+    }
 
     /* Build 013 boot fix: 只切到还活着的进程。
      * 原来是固定 round-robin 到 (current+1)%N，被 #PF 杀掉的进程
@@ -421,31 +451,31 @@ static unsigned int frame_to_exc_shape(unsigned int saved_esp,
 unsigned int process_kill_current(unsigned int vec, unsigned int err,
                                   unsigned int eip)
 {
-    struct process_space *me = &spaces[current_proc];
+    int dead = current_proc;
+    struct process_space *me = &spaces[dead];
     me->alive     = 0;
     me->fault_vec = vec;
     me->fault_err = err;
     me->fault_eip = eip;
 
-    /* 回收资源：私有物理页交还 PMM。内核栈无法在运行时安全释放
-     * （我们可能正站在它上面），这里只标记进程死亡、不再调度。 */
+    /* 私有物理页交还 PMM（重生时 process_reset 会重新分配）。内核栈此刻
+     * 我们不能动 —— 正站在上面。 */
     if (me->private_phys) {
         pmm_free_page((void *)(unsigned long)me->private_phys);
         me->private_phys = 0;
     }
+    respawn_pending = dead;          /* 延迟重生，别在自家栈上 reset */
 
     /* 选下一个存活进程。 */
     for (int k = 1; k <= MAX_PROCESSES; k++) {
-        int n = (current_proc + k) % MAX_PROCESSES;
+        int n = (dead + k) % MAX_PROCESSES;
         if (spaces[n].alive && spaces[n].saved_esp) {
             current_proc = n;
             write_cr3((unsigned int)(unsigned long)spaces[n].pd);
             tss_set_kernel_stack(spaces[n].kernel_stack_top - 16, KERNEL_DS);
             spaces[n].switches++;
             show_stats(n);
-            /* Build 013 boot fix: 见 frame_to_exc_shape() 的注释。
-             * exc_common 的收尾是 popad + add esp,8 + iret，而这里存的
-             * 帧没有 vector/err 两格，直接返回会让 iret 取错 EIP/CS。 */
+            /* Build 013 boot fix: 见 frame_to_exc_shape() 的注释。 */
             spaces[n].saved_esp = frame_to_exc_shape(spaces[n].saved_esp,
                                                      vec, err);
             return spaces[n].saved_esp;

@@ -155,7 +155,7 @@ static unsigned int sys_exec(const char *cmd, unsigned int len)
     if (str_eq(cmd, "help", len)) {
         static const char s[] =
             "\nCommands: help  uname  ver  whoami  ls  cat <file>\n"
-            "          write <file> <text>  echo <text>  killbg\n";
+            "          write <file> <text>  echo <text>  killbg (respawn demo)\n";
         kprint(s, sizeof(s) - 1);
         return 1;
     }
@@ -175,7 +175,7 @@ static unsigned int sys_exec(const char *cmd, unsigned int len)
     if (str_eq(cmd, "ver", len)) {
         static const char s[] =
             "\n" KH_PRODUCT_CJK " " KH_PRODUCT_ASCII " " KH_VERSION
-            " - Build 013 - ring3 shell + NGFS file commands\n";
+            " - Build 014 - ring3 shell + NGFS + crash auto-respawn\n";
         kprint(s, sizeof(s) - 1);
         return 1;
     }
@@ -184,14 +184,15 @@ static unsigned int sys_exec(const char *cmd, unsigned int len)
         kprint(s, sizeof(s) - 1);
         return 1;
     }
-    /* Build 013 验收用：让后台进程下一次运行时空指针崩溃（#PF），
-     * 证明用户态崩溃只杀进程、shell 存活。 */
+    /* Build 013 验收 / Build 014 自愈演示：让后台进程下一次运行时 #PF。
+     * Build 014 起它会被内核隔离并自动重生，watch 状态行的 rs= 计数。 */
     if (str_eq(cmd, "killbg", len)) {
         if (process_inject_fault(1)) {
-            static const char s[] = "\nkillbg: process 1 will fault on its next slice\n";
+            static const char s[] =
+                "\nkillbg: fault injected into proc1 - watch rs= auto-respawn\n";
             kprint(s, sizeof(s) - 1);
         } else {
-            static const char s[] = "\nkillbg: process 1 already dead\n";
+            static const char s[] = "\nkillbg: proc1 not injectable right now\n";
             kprint(s, sizeof(s) - 1);
         }
         return 1;

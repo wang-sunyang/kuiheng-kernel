@@ -27,9 +27,9 @@ kuiheng
 The vendor name never appears as the product name — not in `uname`, not in the
 repo name, and not on the product line of the boot banner.
 
-[![Build 012](docs/build-012-screenshot.png)](docs/build-012-screenshot.png)
+[![Build 014](docs/build-014-screenshot.png)](docs/build-014-screenshot.png)
 
-*Build 012 running in QEMU — the ring-3 shell now performs real NGFS file I/O: `write HELLO.TXT` and `cat HELLO.TXT` round-trip data through the filesystem.*
+*Build 014 running in QEMU — a ring-3 process faults (`killbg`), the kernel isolates and auto-respawns it; the status line's `rs=1` proves self-healing while the shell keeps running.*
 
 
 ### Repo name and sysname
@@ -61,6 +61,7 @@ The two can never drift apart: `kuiheng-kernel` minus the `-kernel` suffix is ex
 - [x] Interactive shell — PS/2 keyboard (IRQ1), ring3 line editor, `help`/`echo`/`ver`/`whoami` commands
 - [x] File I/O syscalls — shell `ls`/`cat`/`write` operate on real NGFS files
 - [x] User-fault isolation — a faulting ring3 process is reaped, the kernel keeps running
+- [x] Process auto-respawn — a killed user process is safely reset and rescheduled (self-healing)
 - [x] Programmable banner — release boot screen drawn in VGA mode 13h from glyph records
 - [x] Text-mode CJK fallback — 夔衡 16×16 double-cell glyphs burned into the VGA font
 - [x] UEFI boot — PE32+ EFI application `BOOTX64.EFI` with GOP framebuffer output, runs on UEFI-only firmware without CSM (Build 13)
@@ -273,6 +274,17 @@ kernel_entry.asm (32-bit) -> kernel.c
   │                live one (kernel keeps running);
   │      CPL 0 -> unchanged panic path (no silent recovery on kernel bugs).
   │  - `killbg` shell command faults process 1 on its next slice to demo it.
+  │
+  │  Build 014 SELF-HEALING RESPAWN:
+  │  - process_reset(slot) is the single reentrant primitive that rebuilds a
+  │    process's PD/PT, private page, kernel stack and initial ring3 frame;
+  │    process_init() just calls it once per slot.
+  │  - On a ring3 fault we CANNOT reset the dead slot immediately: exception
+  │    return still runs on that slot's kernel stack.  Mark respawn_pending
+  │    instead, and perform the reset on the next timer tick when we are on
+  │    another process's stack.  Then the revived slot is schedulable again.
+  │  - Status line shows `rs=` (respawn count); `killbg` now demonstrates
+  │    fault -> isolate -> auto-respawn -> resume, not permanent death.
 ```
 
 ## Repository Layout
@@ -348,6 +360,7 @@ kuiheng-kernel/
 | 011 | 2026-12-13 | Interactive shell — keyboard IRQ1, SYS_GETC/PUTC/EXEC, ring3 line editor |
 | 012 | 2026-12-13 | File I/O — SYS_LS/CAT/WRITE, shell `ls`/`cat`/`write` on real NGFS |
 | 013 | 2026-12-15 | Syscall argument safety, boot crash fix, PS/2 set-1 keymap, `uname -s` index fix, VGA mode 13h banner, GETPID, shift/caps layers, 64-bit background counter, 16×16 CJK fallback — merged into `master` via PR #1; then UEFI boot — PE32+ EFI application with GOP framebuffer output, UEFI memory map translated to E820, 64->32-bit shim, UEFI-only firmware boots without CSM, same `kernel.bin` serves both paths |
+| 014 | 2026-12-15 | Process auto-respawn — reentrant `process_reset`, deferred safe respawn on the next timer tick, `rs=` counter; `killbg` demo now faults → isolates → revives → reschedules |
 
 ## Vision
 

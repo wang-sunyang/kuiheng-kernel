@@ -25,9 +25,9 @@ kuiheng
 
 厂牌名不会作为产品名出现 —— 不在 `uname` 里，不在 repo 名里，也不在引导页的产品行上。
 
-[![Build 012](docs/build-012-screenshot.png)](docs/build-012-screenshot.png)
+[![Build 014](docs/build-014-screenshot.png)](docs/build-014-screenshot.png)
 
-*Build 012 在 QEMU 中运行——ring3 shell 现在能操作真实 NGFS 文件：write HELLO.TXT 和 cat HELLO.TXT 通过文件系统完成数据往返。*
+*Build 014 在 QEMU 中运行——ring3 进程崩溃（killbg）后被内核隔离并自动重生，状态行的 rs=1 证明自愈生效，而 shell 继续正常运行。*
 
 
 ### 仓库名与 sysname
@@ -59,6 +59,7 @@ kuiheng
 - [x] 交互式 shell——PS/2 键盘（IRQ1）、ring3 行编辑、help/echo/ver/whoami 命令
 - [x] 文件 I/O 系统调用——shell 的 ls/cat/write 操作真实 NGFS 文件
 - [x] 用户程序崩溃隔离——ring3 进程故障被回收，内核继续运行
+- [x] 进程自动重生——被杀的用户进程被安全重置并重新调度（自愈）
 - [x] 可编程引导页——release 启动页在 VGA mode 13h 下按字形记录绘制
 - [x] 文本模式中文兜底——夔衡 16×16 双格字形烧进 VGA 字库
 - [x] UEFI 引导——PE32+ EFI 应用 `BOOTX64.EFI` + GOP 帧缓冲输出，纯 UEFI 固件不需要 CSM（Build 13）
@@ -251,6 +252,15 @@ kernel_entry.asm (32 位) -> kernel.c
   │      CPL 3 → 杀掉进程、回收私有页、恢复下一个存活进程（内核继续跑）；
   │      CPL 0 → 保持原 panic 路径（内核 bug 不允许静默恢复）。
   │  - shell 命令 killbg 让进程1 在下一个时间片空指针崩溃，用于演示隔离。
+  │
+  │  Build 014 自愈重生：
+  │  - process_reset(slot) 是唯一的可重入原语，重建进程的页目录/页表、
+  │    私有页、内核栈和初始 ring3 帧；process_init() 只是每槽调用一次。
+  │  - ring3 故障时不能立刻重置死槽位：异常返回仍站在它的内核栈上。
+  │    改为标记 respawn_pending，等下一次 tick 已切到别的进程栈时再安全
+  │    重置，随后该槽位重新可调度。
+  │  - 状态行显示 rs=（重生次数）；killbg 现在演示"故障→隔离→重生→
+  │    恢复调度"，而非永久死亡。
 ```
 
 ## 仓库结构
@@ -326,6 +336,7 @@ kuiheng-kernel/
 | 011 | 2026-12-13 | 交互式 shell——键盘 IRQ1、SYS_GETC/PUTC/EXEC、ring3 行编辑 |
 | 012 | 2026-12-13 | 文件 I/O——SYS_LS/CAT/WRITE，shell 的 ls/cat/write 操作真实 NGFS |
 | 013 | 2026-12-15 | 系统调用参数安全、启动崩溃修复、PS/2 set-1 键位表纠正、`uname -s` 下标修复、VGA mode 13h 引导页、GETPID、shift/caps 层、64 位后台计数、16×16 中文兜底——经 PR #1 合入 `master`；随后补 UEFI 引导——PE32+ EFI 应用 + GOP 帧缓冲输出 + UEFI 内存表翻 E820 + 64→32 位垫片，纯 UEFI 固件无需 CSM，同一份 `kernel.bin` 两条引导路径并存 |
+| 014 | 2026-12-15 | 进程自愈重生——可重入的 `process_reset`、在下一 tick 安全延迟重生、`rs=` 计数；`killbg` 演示从"永久死亡"变为"故障→隔离→重生→恢复调度" |
 
 ## 愿景
 
