@@ -31,6 +31,18 @@ repo name, and not on the product line of the boot banner.
 
 *Build 012 running in QEMU — the ring-3 shell now performs real NGFS file I/O: `write HELLO.TXT` and `cat HELLO.TXT` round-trip data through the filesystem.*
 
+
+### Repo name and sysname
+`uname -s` prints the product-layer short name; the repo name is that name plus an artifact suffix.
+
+| Surface | Value | Source |
+|---------|-------|--------|
+| `uname -s` | `kuiheng` | `KH_SYSNAME` |
+| repo name | `kuiheng-kernel` | `kuiheng` + `-kernel` |
+
+The two can never drift apart: `kuiheng-kernel` minus the `-kernel` suffix is exactly the string
+`uname -s` prints. The vendor name appears in neither — there is no `nightglean` sysname, and
+`nightglean-kernel` is a retired repo name kept only as a placeholder that points here.
 ## Status
 
 - [x] Boot sector — prints the manifesto on power-on
@@ -48,7 +60,29 @@ repo name, and not on the product line of the boot banner.
 - [x] Preemptive process scheduling — PIT timer preempts ring 3, saves/restores CR3 + register frames, round-robin
 - [x] Interactive shell — PS/2 keyboard (IRQ1), ring3 line editor, `help`/`echo`/`ver`/`whoami` commands
 - [x] File I/O syscalls — shell `ls`/`cat`/`write` operate on real NGFS files
+- [x] User-fault isolation — a faulting ring3 process is reaped, the kernel keeps running
+- [x] Programmable banner — release boot screen drawn in VGA mode 13h from glyph records
+- [x] Text-mode CJK fallback — 夔衡 16×16 double-cell glyphs burned into the VGA font
 
+
+## Build Status
+Build 013 is verified on GitHub Actions end to end, not just locally.
+
+| Check | Result |
+|-------|--------|
+| CI | `ubuntu-24.04`, workflow `kuiheng-build013` — 14/14 steps green |
+| Patch replay | 0001–0012 applied from the Build 012 baseline, 12/12 |
+| Tree | final patch commit tree `9873268…` — byte-identical to the pre-rewrite value |
+| `kernel.bin` | dev 24,650 B · release 28,746 B |
+| `kernel.img` | dev 29,696 B · release 29,696 B (1 boot + 57 kernel sectors) |
+| Boot | QEMU 22.8.2 — dev 15 passed / 0 failed · release 20 passed / 0 failed |
+| Keymap | 104 / 104 scancodes exact |
+
+Known limits:
+- **Not byte-reproducible** — the four artifact sha256 differ from the local Debian 12 / gcc 12.2.0
+  baseline because the runner ships a different gcc. Size, structure, boot and keymap criteria all pass.
+- **QEMU only** — real-hardware UEFI boot, keyboard debounce and GPU timing are not covered.
+- **CI write-back stays off** (`ALLOW_WRITEBACK`), so a green run never overwrites the verified chain.
 ## Quick Start
 
 ```bash
@@ -264,7 +298,7 @@ kuiheng-kernel/
 | 010 | 2026-12-12 | Preemptive process scheduling — PIT preempts ring3, CR3 round-robin |
 | 011 | 2026-12-13 | Interactive shell — keyboard IRQ1, SYS_GETC/PUTC/EXEC, ring3 line editor |
 | 012 | 2026-12-13 | File I/O — SYS_LS/CAT/WRITE, shell `ls`/`cat`/`write` on real NGFS |
-| 013 | 2026-12-13 | Naming layering (`nightglean` → 夔衡 Kuiheng) + user-fault isolation |
+| 013 | 2026-12-15 | Syscall argument safety, boot crash fix, PS/2 set-1 keymap, `uname -s` index fix, VGA mode 13h banner, GETPID, shift/caps layers, 64-bit background counter, 16×16 CJK fallback — merged into `master` via PR #1 |
 
 ## Vision
 

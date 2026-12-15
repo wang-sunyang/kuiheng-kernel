@@ -29,6 +29,18 @@ kuiheng
 
 *Build 012 在 QEMU 中运行——ring3 shell 现在能操作真实 NGFS 文件：write HELLO.TXT 和 cat HELLO.TXT 通过文件系统完成数据往返。*
 
+
+### 仓库名与 sysname
+`uname -s` 打印产品层短名，仓库名是这个短名加一个产物后缀。
+
+| 表面 | 取值 | 来源 |
+|------|------|------|
+| `uname -s` | `kuiheng` | `KH_SYSNAME` |
+| 仓库名 | `kuiheng-kernel` | `kuiheng` + `-kernel` |
+
+两者不会漂移：`kuiheng-kernel` 去掉 `-kernel` 后缀，正好就是 `uname -s` 的输出。厂牌名不出现在
+任何一个表面上——没有 `nightglean` 这个 sysname，`nightglean-kernel` 是已退役的旧仓库名，只作为
+占位保留并指向这里。
 ## 当前状态
 
 - [x] 引导扇区——上电打印宣言
@@ -46,7 +58,29 @@ kuiheng
 - [x] 抢占式进程调度——PIT 定时器抢占 ring3，保存/恢复 CR3 + 寄存器帧，轮转调度
 - [x] 交互式 shell——PS/2 键盘（IRQ1）、ring3 行编辑、help/echo/ver/whoami 命令
 - [x] 文件 I/O 系统调用——shell 的 ls/cat/write 操作真实 NGFS 文件
+- [x] 用户程序崩溃隔离——ring3 进程故障被回收，内核继续运行
+- [x] 可编程引导页——release 启动页在 VGA mode 13h 下按字形记录绘制
+- [x] 文本模式中文兜底——夔衡 16×16 双格字形烧进 VGA 字库
 
+
+## 构建状态
+Build 013 是在 GitHub Actions 上端到端验过的，不只是本地跑通。
+
+| 判据 | 结果 |
+|------|------|
+| CI | `ubuntu-24.04`，workflow `kuiheng-build013`——14/14 步全绿 |
+| 补丁重放 | 从 Build 012 基线依次应用 0001–0012，12/12 |
+| tree | 最后一个补丁提交的 tree `9873268…`——与重写前逐字符相同 |
+| `kernel.bin` | dev 24,650 B · release 28,746 B |
+| `kernel.img` | dev 29,696 B · release 29,696 B（1 boot + 57 kernel 扇区） |
+| 启动 | QEMU 22.8.2——dev 15 passed / 0 failed · release 20 passed / 0 failed |
+| 键位 | 104 / 104 精确匹配 |
+
+已知限制：
+- **逐字节不可复现**——四个产物的 sha256 与本地 Debian 12 / gcc 12.2.0 基线不一致，原因是 runner
+  的 gcc 版本不同。大小、结构、启动、键位四项判据均通过。
+- **仅 QEMU**——真机 UEFI 引导、键盘去抖、显卡时序未覆盖。
+- **CI 回写默认关闭**（`ALLOW_WRITEBACK`），绿灯不会覆盖已验收的链。
 ## 快速开始
 
 ```bash
@@ -256,7 +290,7 @@ kuiheng-kernel/
 | 010 | 2026-12-12 | 抢占式进程调度——PIT 抢占 ring3，CR3 轮转 |
 | 011 | 2026-12-13 | 交互式 shell——键盘 IRQ1、SYS_GETC/PUTC/EXEC、ring3 行编辑 |
 | 012 | 2026-12-13 | 文件 I/O——SYS_LS/CAT/WRITE，shell 的 ls/cat/write 操作真实 NGFS |
-| 013 | 2026-12-13 | 命名分层（nightglean → 夔衡 Kuiheng）+ 用户态崩溃隔离 |
+| 013 | 2026-12-15 | 系统调用参数安全、启动崩溃修复、PS/2 set-1 键位表纠正、`uname -s` 下标修复、VGA mode 13h 引导页、GETPID、shift/caps 层、64 位后台计数、16×16 中文兜底——经 PR #1 合入 `master` |
 
 ## 愿景
 
