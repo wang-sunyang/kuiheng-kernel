@@ -12,6 +12,16 @@
 
 *Build 012 在 QEMU 中运行——ring3 shell 现在能操作真实 NGFS 文件：write HELLO.TXT 和 cat HELLO.TXT 通过文件系统完成数据往返。*
 
+## 命名
+
+三层，绝不混用：
+
+| 层 | 名称 | 用在哪 |
+|----|------|--------|
+| 厂牌 | `nightglean` / 长夜拾星 | GitHub org、`presents` 行、内核署名 |
+| 产品 | `夔衡` / `Kuiheng` | 内核名、repo 名、产品行 |
+| 内核署名 | `a nightglean kernel · 长夜拾星` | 引导页署名行 |
+
 ## 当前状态
 
 - [x] 引导扇区——上电打印宣言
