@@ -209,6 +209,9 @@ jobs:
           echo "$PAYLOAD_SHA  /tmp/payload.tar.xz" | sha256sum -c -
           mkdir -p /tmp/in
           tar -xJf /tmp/payload.tar.xz -C /tmp/in
+          # 校验脚本必须在这里暂存：下一步 git reset --hard 会退回 Build 012，
+          # 把本次提交带来的 tools/ci/ 一起清掉，届时工作区里就没有这个文件了。
+          cp tools/ci/repro_debian12.sh /tmp/repro_debian12.sh
 
       - name: 从 Build 012 基线依次 git am 0001–0012
         run: |
@@ -229,12 +232,12 @@ jobs:
       - name: 固定工具链（debian:12）连跑两遍构建并比对
         run: |
           set -euo pipefail
-          chmod +x tools/ci/repro_debian12.sh
           docker pull -q debian:12
           docker run --rm \
             -v "$PWD:/w" -w /w \
+            -v /tmp/repro_debian12.sh:/repro.sh:ro \
             -e BASE_DEV_KERNEL -e BASE_DEV_IMG -e BASE_REL_KERNEL -e BASE_REL_IMG \
-            debian:12 bash tools/ci/repro_debian12.sh
+            debian:12 bash /repro.sh
 
       - uses: actions/upload-artifact@v6
         if: always()
