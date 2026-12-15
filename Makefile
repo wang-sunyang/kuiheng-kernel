@@ -33,6 +33,7 @@ SYSCALL_C_O:= $(BUILD)/syscall.o
 GFX_O      := $(BUILD)/gfx.o
 GFXFONT_O  := $(BUILD)/gfxfont.o
 TXTFONT_O  := $(BUILD)/txtfont.o
+FBCON_O    := $(BUILD)/fbcon.o
 KERNEL_ELF := $(BUILD)/kernel.elf
 KERNEL_BIN := $(BUILD)/kernel.bin
 IMG        := $(BUILD)/kuiheng.img
@@ -60,9 +61,72 @@ LDFLAGS := -m elf_i386 -T src/linker.ld --nostdlib -no-pie
 # 地址（0x10300）与用户字符串页依赖已有 OBJS 顺序，插队会再次把它挤出
 # 用户可执行页。0007 只加这两个只读对象。
 OBJS   := $(ENTRY_O) $(INTR_O) $(SYSCALL_O) $(KERNEL_O) $(PMM_O) $(HEAP_O) $(SCHED_O) $(FS_O) $(GDT_O) $(PROCESS_O) $(KBD_O) $(SYSCALL_C_O) \
-          $(GFX_O) $(GFXFONT_O) $(TXTFONT_O)
+          $(GFX_O) $(GFXFONT_O) $(TXTFONT_O) $(FBCON_O)
 
-.PHONY: all run clean release run-release
+.PHONY: all run clean release run-release uefi esp run-uefi
+
+# uefi 目标曾排在 all 前面，若不钉死默认目标，裸 `make` 会变成
+# 「只出 EFI 应用」，既不产 kuiheng.img 也不跑引导页。显式钉回 all。
+.DEFAULT_GOAL := all
+
+# ============================================================
+#  UEFI 引导
+#
+#  同一份 kernel.bin 两种引导方式：
+#    - BIOS/MBR  : boot.bin 读 128 扇区到 0x10000（原有路径，不变）
+#    - UEFI/GOP  : uefi/main.c 这个 PE32+ 应用先把 kernel.bin 拷到 0x10000，
+#                  再用 uefi/entry.asm 的垫片退回 32 位保护模式跳进去
+#
+#  GNU ld 的 i386pep 目标直接产出 PE32+，不需要 edk2 / MSVC / mingw。
+# ============================================================
+UEFI_BUILD  := build-uefi
+EFI_APP     := $(UEFI_BUILD)/BOOTX64.EFI
+ESP_IMG     := $(UEFI_BUILD)/esp.img
+
+EFI_CFLAGS  := -m64 -ffreestanding -fno-stack-protector -fno-pic -mno-red-zone \
+               -fno-asynchronous-unwind-tables -fshort-wchar -fno-builtin -Wall -Wextra
+EFI_LDFLAGS := -m i386pep -T uefi/link.ld --subsystem 10 --image-base 0x10000000 \
+               --section-alignment 0x1000 --file-alignment 0x200 --enable-reloc-section
+
+uefi: $(EFI_APP)
+	@echo "✅ UEFI 引导程序: $(EFI_APP) ($$(stat -c%s $(EFI_APP)) 字节)"
+
+$(UEFI_BUILD):
+	mkdir -p $@
+
+$(UEFI_BUILD)/entry.obj: uefi/entry.asm uefi/efi.h | $(UEFI_BUILD)
+	$(NASM) -f win64 $< -o $@
+
+$(UEFI_BUILD)/main.obj: uefi/main.c uefi/efi.h src/bootinfo.h | $(UEFI_BUILD)
+	$(CC) $(EFI_CFLAGS) -c $< -o $@
+
+# objcopy -I binary 的符号名由「输入路径」决定，所以先 cd 进去用纯文件名，
+# 这样 C 侧的 _binary_kernel_bin_start / _end 才和它一致。
+$(UEFI_BUILD)/kernel_bin.obj: $(KERNEL_BIN) | $(UEFI_BUILD)
+	cp $(KERNEL_BIN) $(UEFI_BUILD)/kernel.bin
+	cd $(UEFI_BUILD) && objcopy -I binary -O elf64-x86-64 -B i386:x86-64 kernel.bin kernel_bin.obj
+
+$(EFI_APP): $(UEFI_BUILD)/entry.obj $(UEFI_BUILD)/main.obj $(UEFI_BUILD)/kernel_bin.obj uefi/link.ld
+	$(LD) $(EFI_LDFLAGS) -o $@ $(UEFI_BUILD)/entry.obj $(UEFI_BUILD)/main.obj $(UEFI_BUILD)/kernel_bin.obj
+	python3 tools/verify/efi_verify.py $@ $(UEFI_BUILD)/kernel.bin
+	@echo "✅ UEFI 应用: $@ ($$(stat -c%s $@) 字节)"
+
+# ESP：UEFI 固件只认 FAT 分区上的 \EFI\BOOT\BOOTX64.EFI
+esp: $(EFI_APP)
+	@test -f $(ESP_IMG) || mformat -i $(ESP_IMG) -C -f 1440 ::
+	@mmd -i $(ESP_IMG) ::EFI 2>/dev/null || true
+	@mmd -i $(ESP_IMG) ::EFI/BOOT 2>/dev/null || true
+	mcopy -o -i $(ESP_IMG) $(EFI_APP) ::EFI/BOOT/BOOTX64.EFI
+	@echo "✅ ESP 镜像: $(ESP_IMG) ($$(stat -c%s $(ESP_IMG)) 字节)"
+
+# OVMF 是 UEFI 固件，不带 CSM；能起来就说明真的是 UEFI 引导
+OVMF ?= /usr/share/OVMF/OVMF_CODE.fd
+
+run-uefi: esp
+	$(QEMU) -m 256M -machine q35 \
+		-drive if=pflash,format=raw,readonly=on,file=$(OVMF) \
+		-drive format=raw,file=$(ESP_IMG) \
+		-serial stdio
 
 all: $(IMG)
 
@@ -133,6 +197,12 @@ $(TXTFONT_O): src/txtfont.c src/txtfont.h src/txtfont_glyphs.h | $(BUILD)
 	$(CC) $(CFLAGS) -c $< -o $@
 	@echo "[12/12] txtfont.c 已编译"
 
+# GOP 帧缓冲文本控制台。排在所有对象之后链接 ——
+# 它的 .text 增长不会挪动前面对象的地址（ring3 用户代码定址 0x10300）。
+$(FBCON_O): src/fbcon.c src/fbcon.h src/fbcon_glyphs.h src/bootinfo.h src/txtfont_glyphs.h | $(BUILD)
+	$(CC) $(CFLAGS) -c $< -o $@
+	@echo "[13/13] fbcon.c 已编译"
+
 $(KERNEL_ELF): $(OBJS) src/linker.ld
 	$(LD) $(LDFLAGS) -o $@ $(OBJS)
 
@@ -140,9 +210,17 @@ $(KERNEL_BIN): $(KERNEL_ELF)
 	objcopy -O binary $< $@
 	@echo "内核二进制: $$(stat -c%s $@) 字节"
 
+# 内核上限 128 扇区 = 64 KB（boot.asm KERNEL_SECTORS）。
+# 这里显式卡一道，避免 kernel.bin 超限时被 truncate 静默截断 ——
+# 那会得到一个"构建成功但引导必崩"的镜像。
+KERNEL_MAX_BYTES := 65536
+IMG_BYTES        := 66048
+
 $(IMG): $(BOOT_BIN) $(KERNEL_BIN)
+	@test $$(stat -c%s $(KERNEL_BIN)) -le $(KERNEL_MAX_BYTES) || \
+		{ echo "❌ kernel.bin 超过 64KB（128 扇区）上限，需抬高 boot.asm 的 KERNEL_SECTORS"; exit 1; }
 	cat $(BOOT_BIN) $(KERNEL_BIN) > $@
-	truncate -s 29696 $@
+	truncate -s $(IMG_BYTES) $@
 	@echo "✅ 镜像生成: $@ ($$(stat -c%s $@) 字节)"
 
 # 串口单独走 stdio，引导页 UTF-8 原文直接打终端（不依赖 VGA 字体）

@@ -63,9 +63,27 @@ The two can never drift apart: `kuiheng-kernel` minus the `-kernel` suffix is ex
 - [x] User-fault isolation — a faulting ring3 process is reaped, the kernel keeps running
 - [x] Programmable banner — release boot screen drawn in VGA mode 13h from glyph records
 - [x] Text-mode CJK fallback — 夔衡 16×16 double-cell glyphs burned into the VGA font
+- [x] UEFI boot — PE32+ EFI application `BOOTX64.EFI` with GOP framebuffer output, runs on UEFI-only firmware without CSM (Build 13)
 
 
 ## Build Status
+
+### Build 13 (current) — UEFI boot + BIOS boot
+
+| Check | Result |
+|-------|--------|
+| EFI application | `build-uefi/BOOTX64.EFI` 36,904 B — PE32+, Machine `0x8664`, Subsystem 10 (EFI Application), non-empty `.reloc` |
+| EFI static check | `tools/verify/efi_verify.py` all PASS, including "embedded `kernel.bin` is byte-identical to this build's output" |
+| `kernel.bin` | dev 28,746 B · release 32,842 B (~4 KB more than the BIOS-only build, from the UEFI path) |
+| `kernel.img` | dev 66,048 B · release 66,048 B (1 boot + 128 kernel sectors) |
+| Boot paths | BIOS/MBR (VGA text mode) and UEFI/GOP (linear framebuffer), both landing in the same `_kernel_entry` with `esp = 0x90000` |
+| CI | workflow `kuiheng-build013-uefi` — QEMU runs both paths, UEFI goes through OVMF (firmware without CSM), asserted on serial log and screendump |
+| Real hardware | **still untested** — see [`docs/REAL-HARDWARE-VERIFICATION.md`](docs/REAL-HARDWARE-VERIFICATION.md) |
+
+How it works, how to build it, and the limits (x86_64 firmware only, unsigned, framebuffer must be
+below 4 GiB, 128 E820 entries max): [`docs/UEFI-BOOT.md`](docs/UEFI-BOOT.md).
+
+### Build 13 (base checks)
 Build 013 is verified on GitHub Actions end to end, not just locally.
 
 | Check | Result |
@@ -80,12 +98,12 @@ Build 013 is verified on GitHub Actions end to end, not just locally.
 | Reproducibility | `debian:12` container (gcc 12.2.0, GNU ld 2.40) — two consecutive builds byte-identical, and all four sha256 match the local Debian 12 baseline |
 
 Known limits:
-- **Hardware boot is still untested** — the image is a plain BIOS/MBR boot sector
-  (`src/boot.asm`: `org 0x7C00`, 16-bit real mode), with no EFI partition and no 64-bit entry.
-  It boots only with CSM / Legacy Boot enabled; booting on UEFI-only firmware needs a new EFI
-  loader, which is new work and not part of Build 013. Keyboard debounce and GPU timing are
-  likewise uncovered by QEMU. Procedure and PASS/FAIL criteria:
-  [`docs/REAL-HARDWARE-VERIFICATION.md`](docs/REAL-HARDWARE-VERIFICATION.md).
+- **Hardware boot is still untested** — the BIOS path is a plain 16-bit real-mode boot sector
+  (`src/boot.asm`: `org 0x7C00`) and needs CSM / Legacy Boot; the UEFI path is a PE32+ application
+  under `uefi/` drawing to the GOP framebuffer, so UEFI-only firmware can boot it directly, but it
+  has **only been verified on OVMF**, never on real hardware. Neither path is signed, so Secure Boot
+  rejects both. Keyboard debounce and GPU timing are likewise uncovered by QEMU. Procedure and
+  PASS/FAIL criteria: [`docs/REAL-HARDWARE-VERIFICATION.md`](docs/REAL-HARDWARE-VERIFICATION.md).
 - **CI write-back stays off** (`ALLOW_WRITEBACK`), so a green run never overwrites the verified chain.
 ## Quick Start
 
@@ -100,6 +118,15 @@ make run
 # Release banner (six lines: presents / product / signature / slogan / tagline)
 make run-release
 #   or: make BANNER=release && make run
+```
+
+UEFI path (UEFI-only firmware, no CSM needed):
+
+```bash
+sudo apt-get install ovmf mtools      # extra dependencies
+make uefi                              # builds build-uefi/BOOTX64.EFI and runs the static check
+make esp                               # packs it into a FAT image at \EFI\BOOT\BOOTX64.EFI
+make run-uefi                          # QEMU + OVMF (q35, firmware without CSM)
 ```
 
 Expected output:
@@ -255,6 +282,11 @@ kuiheng-kernel/
 │   ├── keyboard.c / .h    # PS/2 keyboard driver (IRQ1, scancode -> ASCII)
 │   ├── version.h          # Naming ladder + version (single source of truth)
 │   └── linker.ld          # Linker script (kernel at 0x10000, exports _kernel_end)
+├── uefi/                  # UEFI boot path (Build 13)
+│   ├── efi.h              # EFI tables + GOP / memory-map subset, hand-written, no EDK2
+│   ├── main.c             # GOP framebuffer, UEFI memory map -> E820, bootinfo, ExitBootServices
+│   ├── entry.asm          # PE32+ entry _start + 64->32-bit long-mode teardown shim
+│   └── link.ld            # -m i386pep PE32+ linker script (image base 0x10000000)
 ├── docs/                  # VISION + build screenshots
 ├── Makefile
 ├── README.md              # English (default)
@@ -302,7 +334,7 @@ kuiheng-kernel/
 | 010 | 2026-12-12 | Preemptive process scheduling — PIT preempts ring3, CR3 round-robin |
 | 011 | 2026-12-13 | Interactive shell — keyboard IRQ1, SYS_GETC/PUTC/EXEC, ring3 line editor |
 | 012 | 2026-12-13 | File I/O — SYS_LS/CAT/WRITE, shell `ls`/`cat`/`write` on real NGFS |
-| 013 | 2026-12-15 | Syscall argument safety, boot crash fix, PS/2 set-1 keymap, `uname -s` index fix, VGA mode 13h banner, GETPID, shift/caps layers, 64-bit background counter, 16×16 CJK fallback — merged into `master` via PR #1 |
+| 013 | 2026-12-15 | Syscall argument safety, boot crash fix, PS/2 set-1 keymap, `uname -s` index fix, VGA mode 13h banner, GETPID, shift/caps layers, 64-bit background counter, 16×16 CJK fallback — merged into `master` via PR #1; then UEFI boot — PE32+ EFI application with GOP framebuffer output, UEFI memory map translated to E820, 64->32-bit shim, UEFI-only firmware boots without CSM, same `kernel.bin` serves both paths |
 
 ## Vision
 

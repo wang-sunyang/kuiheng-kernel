@@ -61,9 +61,27 @@ kuiheng
 - [x] 用户程序崩溃隔离——ring3 进程故障被回收，内核继续运行
 - [x] 可编程引导页——release 启动页在 VGA mode 13h 下按字形记录绘制
 - [x] 文本模式中文兜底——夔衡 16×16 双格字形烧进 VGA 字库
+- [x] UEFI 引导——PE32+ EFI 应用 `BOOTX64.EFI` + GOP 帧缓冲输出，纯 UEFI 固件不需要 CSM（Build 13）
 
 
 ## 构建状态
+
+### Build 13（当前）——UEFI 引导 + BIOS 引导
+
+| 判据 | 结果 |
+|------|------|
+| UEFI 应用 | `build-uefi/BOOTX64.EFI` 36,904 B——PE32+、Machine `0x8664`、Subsystem 10（EFI Application）、`.reloc` 非空 |
+| EFI 静态校验 | `tools/verify/efi_verify.py` 全项 PASS，含「内嵌 `kernel.bin` 与本次构建产物逐字节一致」 |
+| `kernel.bin` | dev 28,746 B · release 32,842 B（比仅 BIOS 构建增大 4 KB 左右） |
+| `kernel.img` | dev 66,048 B · release 66,048 B（1 boot + 128 kernel 扇区） |
+| 引导路径 | BIOS/MBR（VGA 文本模式）与 UEFI/GOP（线性帧缓冲）两条，进入同一个 `_kernel_entry`，栈同为 `0x90000` |
+| CI | workflow `kuiheng-build013-uefi`——两条路径各跑一次 QEMU，UEFI 用 OVMF（固件无 CSM），串口 + screendump 双判据 |
+| 真机 | **仍未验证**——见 [`docs/REAL-HARDWARE-VERIFICATION.md`](docs/REAL-HARDWARE-VERIFICATION.md) |
+
+原理、构建方式与限制（只有 x86_64 固件、无签名、帧缓冲必须低于 4 GiB、E820 上限 128 条）
+见 [`docs/UEFI-BOOT.md`](docs/UEFI-BOOT.md)。
+
+### Build 13（基础判据）
 Build 013 是在 GitHub Actions 上端到端验过的，不只是本地跑通。
 
 | 判据 | 结果 |
@@ -78,9 +96,10 @@ Build 013 是在 GitHub Actions 上端到端验过的，不只是本地跑通。
 | 逐字节可复现 | `debian:12` 容器（gcc 12.2.0、GNU ld 2.40）——连跑两遍逐字节一致，且四个产物 sha256 与本地 Debian 12 基线完全相同 |
 
 已知限制：
-- **真机引导仍未验证**——镜像是纯 BIOS/MBR 引导扇区（`src/boot.asm`：`org 0x7C00`、16 位实模式），
-  没有 EFI 分区、没有 64 位入口，只能在开启 CSM / Legacy Boot 的机器上启动；要在纯 UEFI 固件上
-  引导需另写 EFI 引导程序，属新功能，不在 Build 013 范围。键盘去抖与显卡时序同样未被 QEMU 覆盖。
+- **真机引导仍未验证**——BIOS 路径是纯 16 位实模式引导扇区（`src/boot.asm`：`org 0x7C00`），
+  需要 CSM / Legacy Boot 才能起；UEFI 路径是 `uefi/` 下的 PE32+ 应用，走 GOP 帧缓冲，
+  纯 UEFI 固件可直接启动，但**目前只在 OVMF 上验证过**，还没上过真机。两条路径都没有签名，
+  Secure Boot 开启时会被固件拒绝。键盘去抖与显卡时序同样未被 QEMU 覆盖。
   验证步骤与 PASS/FAIL 判据见 [`docs/REAL-HARDWARE-VERIFICATION.md`](docs/REAL-HARDWARE-VERIFICATION.md)。
 - **CI 回写默认关闭**（`ALLOW_WRITEBACK`），绿灯不会覆盖已验收的链。
 ## 快速开始
@@ -96,6 +115,15 @@ make run
 # 发布版引导页（六行：presents / 产品 / 署名 / slogan / tagline）
 make run-release
 #   或：make BANNER=release && make run
+```
+
+UEFI 路径（纯 UEFI 固件，不需要 CSM）：
+
+```bash
+sudo apt-get install ovmf mtools      # 额外依赖
+make uefi                              # 出 build-uefi/BOOTX64.EFI，并跑静态校验
+make esp                               # 打包成含 \EFI\BOOT\BOOTX64.EFI 的 FAT 镜像
+make run-uefi                          # QEMU + OVMF 启动（q35，固件不带 CSM）
 ```
 
 预期输出：
@@ -245,6 +273,11 @@ kuiheng-kernel/
 │   ├── keyboard.c / .h    # PS/2 键盘驱动（IRQ1，scancode → ASCII）
 │   ├── version.h          # 命名分层 + 版本号（唯一真源）
 │   └── linker.ld          # 链接脚本（内核位于 0x10000，导出 _kernel_end）
+├── uefi/                  # UEFI 引导路径（Build 13）
+│   ├── efi.h              # EFI 表结构 + GOP / memory map 定义（子集，手写，不依赖 EDK2）
+│   ├── main.c             # GOP 取帧缓冲、UEFI 内存表翻 E820、写 bootinfo、ExitBootServices
+│   ├── entry.asm          # PE32+ 入口 _start + 64→32 位长模式回退垫片
+│   └── link.ld            # -m i386pep 的 PE32+ 链接脚本（image base 0x10000000）
 ├── docs/                  # VISION + 各构建截图
 ├── Makefile
 ├── README.md              # 英文（默认）
@@ -292,7 +325,7 @@ kuiheng-kernel/
 | 010 | 2026-12-12 | 抢占式进程调度——PIT 抢占 ring3，CR3 轮转 |
 | 011 | 2026-12-13 | 交互式 shell——键盘 IRQ1、SYS_GETC/PUTC/EXEC、ring3 行编辑 |
 | 012 | 2026-12-13 | 文件 I/O——SYS_LS/CAT/WRITE，shell 的 ls/cat/write 操作真实 NGFS |
-| 013 | 2026-12-15 | 系统调用参数安全、启动崩溃修复、PS/2 set-1 键位表纠正、`uname -s` 下标修复、VGA mode 13h 引导页、GETPID、shift/caps 层、64 位后台计数、16×16 中文兜底——经 PR #1 合入 `master` |
+| 013 | 2026-12-15 | 系统调用参数安全、启动崩溃修复、PS/2 set-1 键位表纠正、`uname -s` 下标修复、VGA mode 13h 引导页、GETPID、shift/caps 层、64 位后台计数、16×16 中文兜底——经 PR #1 合入 `master`；随后补 UEFI 引导——PE32+ EFI 应用 + GOP 帧缓冲输出 + UEFI 内存表翻 E820 + 64→32 位垫片，纯 UEFI 固件无需 CSM，同一份 `kernel.bin` 两条引导路径并存 |
 
 ## 愿景
 

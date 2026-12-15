@@ -6,7 +6,7 @@ name: kuiheng-build013
 # 重放基线：固定 Build 012 末尾 6e8c0cb5e7cd835751d179ae1441b166e52facba（PATCH_BASE_SHA），不跟随 origin/master。
 # 环境：GitHub 托管的 ubuntu-24.04 + QEMU（TCG，无物理机）。
 #
-# Build 014 变更（本文件 v2）：
+# 本文件 v2 变更：
 #   1. actions/checkout@v4 → v5、actions/upload-artifact@v4 → v6，消除 Node 20 弃用警告。
 #      两者均要求 runner ≥ 2.327.1，GitHub 托管 ubuntu-24.04 已满足。
 #   2. 新增 reproducible-build job：在 debian:12 容器里连跑两遍构建，
@@ -108,7 +108,7 @@ jobs:
           tail -4 /tmp/build-release.log
           sha256sum /tmp/dev-kernel.bin /tmp/dev-kuiheng.img /tmp/release-kernel.bin /tmp/release-kuiheng.img
 
-      - name: 大小与结构（硬判据）+ sha256（对照本机基准）
+      - name: 大小与结构（硬判据）+ sha256（仅信息性，不作判据）
         run: |
           set -uo pipefail
           fail=0
@@ -118,11 +118,13 @@ jobs:
             if [ "$got" = "$want" ]; then echo "PASS  $(basename "$f")  $got B"
             else echo "FAIL  $(basename "$f")  got $got B want $want B"; fail=1; fi
           }
-          cmp_hash() {
+          # 仅信息性输出：宿主 ubuntu-24.04 的 gcc-12 实际是 12.3.0，与本地 Debian 12 /
+          # gcc 12.2.0 不同源，跨环境比字节必然可能不同。这里打 DIFF 会被误读成"不可复现"，
+          # 所以只列原文，不作判据。逐字节可复现判据见 reproducible-build job（debian:12 容器）。
+          info_sha() {
             local f=$1 want=$2 got
             got=$(sha256sum "$f" | cut -d' ' -f1)
-            if [ "$got" = "$want" ]; then echo "SAME  $(basename "$f")  ${got:0:12}…"
-            else echo "DIFF  $(basename "$f")  ci=${got:0:12}… base=${want:0:12}…"; fi
+            echo "INFO  $(basename "$f")  ci=${got:0:12}…  base=${want:0:12}…"
           }
           echo "== 大小 =="
           chk /tmp/dev-kernel.bin 24650
@@ -140,14 +142,15 @@ jobs:
             fi
           done
           echo
-          echo "== sha256 对照（基准：Debian 12 / gcc 12.2.0 本机实测）=="
-          cmp_hash /tmp/dev-kernel.bin      $BASE_DEV_KERNEL
-          cmp_hash /tmp/dev-kuiheng.img     $BASE_DEV_IMG
-          cmp_hash /tmp/release-kernel.bin  $BASE_REL_KERNEL
-          cmp_hash /tmp/release-kuiheng.img $BASE_REL_IMG
+          echo "== sha256（信息性，不作判据；对照值来自 Debian 12 / gcc 12.2.0 本机）=="
+          info_sha /tmp/dev-kernel.bin      $BASE_DEV_KERNEL
+          info_sha /tmp/dev-kuiheng.img     $BASE_DEV_IMG
+          info_sha /tmp/release-kernel.bin  $BASE_REL_KERNEL
+          info_sha /tmp/release-kuiheng.img $BASE_REL_IMG
           echo
-          echo "注：runner 的 gcc 若与本机不同，字节可能变（大小与结构才是硬判据）。"
-          echo "    逐字节可复现判据见 reproducible-build job（debian:12 容器）。"
+          echo "注：本步骤的硬判据只有「大小」和「映像结构」两项；上面的 sha256 一律是信息性输出。"
+          echo "    宿主 gcc 版本与本机基线不同源，字节差异不代表不可复现。"
+          echo "    逐字节可复现的判据在 reproducible-build job（debian:12 容器，连跑两遍 + 对照基线）。"
           exit $fail
 
       - name: QEMU 启动验收（信息性，runner 的 QEMU 与基准 7.2.22 不同）

@@ -19,9 +19,32 @@
 #include "version.h"
 #include "gfx.h"
 #include "txtfont.h"
+#include "bootinfo.h"
+#include "fbcon.h"
 
 /* VGA text buffer pointer */
 static volatile unsigned short *vga = (volatile unsigned short *)0xB8000;
+
+/* ------------------------------------------------------------
+ *  输出后端抽象
+ *  同一份 80x25 字符网格，两种落地方式：
+ *    - BIOS/MBR 引导：直写 0xB8000（原来的路径，一个字都没动）
+ *    - UEFI/GOP 引导：交给 fbcon 画到线性帧缓冲（无 VGA 硬件）
+ * ------------------------------------------------------------ */
+static void cell_put(int index, unsigned short value)
+{
+    if (kh_fbcon_active()) {
+        kh_fbcon_put((unsigned int)index, value);
+        return;
+    }
+    vga[index] = value;
+}
+
+static unsigned short cell_get(int index)
+{
+    if (kh_fbcon_active()) return kh_fbcon_get((unsigned int)index);
+    return vga[index];
+}
 
 /* Color attributes */
 #define COLOR_GREEN_ON_BLACK  0x0A
@@ -44,13 +67,38 @@ static volatile unsigned short *vga = (volatile unsigned short *)0xB8000;
 static unsigned int page_directory[1024] __attribute__((aligned(4096)));
 static unsigned int page_tables[32][1024] __attribute__((aligned(4096)));
 
+/* GOP 帧缓冲通常落在 PCI aperture（如 0xFD000000），远在
+ * 128MB identity 映射之外。这里额外准备 4 张页表（最多覆盖 16MB 帧缓冲）。 */
+static unsigned int fb_page_tables[4][1024] __attribute__((aligned(4096)));
+
+static void map_framebuffer(void)
+{
+    unsigned int base = kh_fbcon_fb_addr();
+    unsigned int bytes = kh_fbcon_fb_bytes();
+    if (!base || !bytes) return;
+
+    unsigned int first = base & 0xFFC00000u;                        /* 向下 4MB 对齐 */
+    unsigned int last  = (base + bytes - 1u) & 0xFFC00000u;         /* 向上 4MB 对齐 */
+    int n = 0;
+
+    for (unsigned int a = first; a <= last && n < 4; a += 0x400000u) {
+        unsigned int pdi = a >> 22;
+        if (page_directory[pdi] & 1u) continue;   /* 已被 128MB identity 覆盖 */
+        unsigned int *pt = fb_page_tables[n++];
+        for (int i = 0; i < 1024; i++) {
+            pt[i] = (a + (unsigned int)i * 4096u) | 0x03u;  /* present, rw, supervisor */
+        }
+        page_directory[pdi] = ((unsigned int)(unsigned long)pt) | 0x03u;
+    }
+}
+
 /* ------------------------------------------------------------
  *  Basic VGA output helpers
  * ------------------------------------------------------------ */
 static void putchar_at(int row, int col, char c, unsigned char color)
 {
     int offset = row * VGA_COLS + col;
-    vga[offset] = ((unsigned short)color << 8) | (unsigned char)c;
+    cell_put(offset, ((unsigned short)color << 8) | (unsigned char)c);
 }
 
 static void print_at(int row, int col, const char *str, unsigned char color)
@@ -72,7 +120,7 @@ static int print_at_ret(int row, int col, const char *str, unsigned char color)
 static void clear_screen(void)
 {
     for (int i = 0; i < VGA_COLS * VGA_ROWS; i++) {
-        vga[i] = (0x00 << 8) | ' ';
+        cell_put(i, (0x00 << 8) | ' ');
     }
 }
 
@@ -163,6 +211,9 @@ static unsigned int setup_paging(void)
         page_directory[t] = (unsigned int)(unsigned long)page_tables[t] |
                             (t == 0 ? 0x07 : 0x03);
     }
+
+    /* 帧缓冲物理地址不一定在 128MB identity 覆盖范围内 */
+    map_framebuffer();
 
     /* Load CR3 with the physical address of the page directory */
     unsigned int pd_addr = (unsigned int)(unsigned long)page_directory;
@@ -363,6 +414,11 @@ static int kh_banner(void)
 {
     serial_init();
 
+    /* UEFI/GOP 下没有 VGA 端口也没有 int 10h。
+     * 字库烧写（操作 plane 2 寄存器）与 13h 图形引导页都必须跳过；
+     * 引导页文案仍用同一串 cells，由 fbcon 用同一份点阵画出来。 */
+    int fbcon = kh_fbcon_active();
+
 #if KH_BANNER_RELEASE
     /* --- 发布版：图形模式（13h 320x200x256）位图自绘引导页 ---
      * 文案仍是 version.h 里逐字锁定那一份（见 gfxfont.c 的码位表），
@@ -371,8 +427,10 @@ static int kh_banner(void)
      * 文本模式兜底路径仍在（dev 版走 #else 分支，原样未动）。 */
     /* 0012：先烧字库再切 13h —— gfx.c 的 font_save() 在清屏前把整块
      * 8192 字节 plane 2 存进 RAM，烧在前面的字形就跟着一起存、一起回来。 */
-    kh_text_font_install();
-    kh_gfx_banner();
+    if (!fbcon) {
+        kh_text_font_install();
+        kh_gfx_banner();
+    }
 
     serial_putln("nightglean presents");
     serial_putln("");
@@ -389,7 +447,7 @@ static int kh_banner(void)
     return 6;
 #else
     /* --- 开发版：一行 --- */
-    kh_text_font_install();          /* 0012：烧「夔」「衡」「—」到 plane 2 */
+    if (!fbcon) kh_text_font_install();   /* 0012：烧「夔」「衡」「—」到 plane 2 */
     print_at(0, 0, KH_BANNER_DEV_CELLS, COLOR_GREEN_ON_BLACK);
     print_at(1, 0, "================================================================================", COLOR_CYAN_ON_BLACK);
 
@@ -457,6 +515,11 @@ void kernel_main(void)
 {
     clear_screen();
 
+    /* 引导方式写进串口，方便 CI 无屏幕判定走的是哪条路径 */
+    serial_init();
+    serial_putln(kh_fbcon_active() ? "BOOT: UEFI/GOP framebuffer"
+                                   : "BOOT: BIOS/VGA text mode");
+
     /* --- 引导页：命名分层（厂牌 / 产品 / 内核署名） --- */
     int base = kh_banner();
 
@@ -474,6 +537,7 @@ void kernel_main(void)
     print_at(base + 2, 0, "CR0 = 0x", COLOR_WHITE_ON_BLACK);
     print_hex32(base + 2, 8, cr0, COLOR_LIGHT_BLUE);
     print_at(base + 2, 18, "  (PG=1, PE=1) | NGFS + PMM + Heap OK", COLOR_LIGHT_BLUE);
+    print_at(base + 2, 56, kh_fbcon_active() ? "UEFI/GOP" : "BIOS/VGA", COLOR_YELLOW);
 
     /* ============================================================
      *  RING 3 USER MODE
@@ -531,12 +595,12 @@ static void term_scroll(void)
     /* Scroll the terminal window up by one line. */
     for (int r = TERM_ROW_START; r < TERM_ROW_END; r++) {
         for (int c = 0; c < 80; c++) {
-            vga[(r) * 80 + c] = vga[(r + 1) * 80 + c];
+            cell_put(r * 80 + c, cell_get((r + 1) * 80 + c));
         }
     }
     /* Clear the last line. */
     for (int c = 0; c < 80; c++) {
-        vga[TERM_ROW_END * 80 + c] = (COLOR_GREEN_ON_BLACK << 8) | ' ';
+        cell_put(TERM_ROW_END * 80 + c, (COLOR_GREEN_ON_BLACK << 8) | ' ');
     }
     term_row = TERM_ROW_END;
     term_col = TERM_COL_START;

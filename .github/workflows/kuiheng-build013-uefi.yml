@@ -1,0 +1,213 @@
+name: kuiheng-build013-uefi
+
+# 夔衡 Kuiheng — Build 13：UEFI 引导 + BIOS 引导双路径验收。
+#
+# 和 kuiheng-build013 的分工（两者互不替代）：
+#   kuiheng-build013  审计用：从 Build 012 基线重放补丁 0001–0012，验 tree 与字节可复现
+#   kuiheng-build013-uefi  现状用：直接构建 master 当前树，验 BIOS 与 UEFI 两条引导路径
+#
+# 关于 sha256 口径（本文件不再重复 013 那个坑）：
+#   宿主 ubuntu-24.04 的 gcc-12 实际是 12.3.0，与本机 Debian 12 / gcc 12.2.0 不同源，
+#   跨环境比字节一定 DIFF，拿它当判据只会误导。这里只做两件诚实的事：
+#     1) 同一 runner 上连跑两遍，比对 sha256 —— DETERMINISTIC 是硬判据（不跨环境）
+#     2) 把 sha256 原文打出来备查 —— 仅信息性，不打 SAME/DIFF 结论
+#   与本地基线逐字节一致由 kuiheng-build013 的 reproducible-build job（debian:12 容器）负责。
+
+on:
+  push:
+    branches: [master]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  # 镜像结构：1 个 512B 引导扇区 + 128 个内核扇区
+  IMG_BYTES: 66048
+  KERNEL_SECTORS: 128
+  KERNEL_MAX_BYTES: 65536
+
+jobs:
+  bios-and-uefi:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          fetch-depth: 0
+
+      - name: 装工具链 nasm / gcc-12 / QEMU / OVMF / mtools
+        run: |
+          set -euo pipefail
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq nasm gcc-12 gcc-12-multilib binutils \
+            qemu-system-x86 ovmf mtools dosfstools python3
+          nasm -v
+          gcc-12 --version | head -1
+          ld --version | head -1
+          objcopy --version | head -1
+          qemu-system-x86_64 --version | head -1
+          OVMF_CODE=""
+          for c in /usr/share/OVMF/OVMF_CODE_4M.fd /usr/share/OVMF/OVMF_CODE.fd \
+                   /usr/share/edk2/x64/OVMF_CODE.fd /usr/share/edk2/x64/OVMF_CODE.4m.fd \
+                   /usr/share/ovmf/OVMF.fd /usr/share/qemu/OVMF.fd; do
+            if [ -f "$c" ]; then OVMF_CODE="$c"; break; fi
+          done
+          if [ -z "$OVMF_CODE" ]; then
+            OVMF_CODE=$(find /usr/share -maxdepth 5 -name 'OVMF_CODE*.fd' 2>/dev/null | head -1)
+          fi
+          if [ -z "$OVMF_CODE" ]; then
+            echo "::group::OVMF 固件诊断"
+            echo "-- dpkg -L ovmf --"; dpkg -L ovmf 2>&1 | grep -iE '\.fd$' | head -20 || true
+            echo "-- /usr/share/OVMF --"; ls -l /usr/share/OVMF 2>&1 | head -20 || true
+            echo "-- /usr/share/ovmf --"; ls -l /usr/share/ovmf 2>&1 | head -20 || true
+            echo "-- /usr/share/edk2 --"; ls -R /usr/share/edk2 2>&1 | head -20 || true
+            echo "-- /usr/share/qemu --"; ls -l /usr/share/qemu 2>&1 | head -20 || true
+            echo "::endgroup::"
+            echo "::error::找不到 OVMF 固件"
+            exit 1
+          fi
+          echo "OVMF: $OVMF_CODE"
+          echo "OVMF_CODE=$OVMF_CODE" >> "$GITHUB_ENV"
+
+      # ── BIOS/MBR 路径 ──────────────────────────────────────────
+      - name: 构建 dev（第 1 遍：确定性基线）
+        run: |
+          set -euo pipefail
+          make -j1 CC=gcc-12 > /tmp/build-dev1.log 2>&1 || { tail -50 /tmp/build-dev1.log; exit 1; }
+          cp build/kernel.bin  /tmp/dev-kernel-1.bin
+          cp build/kuiheng.img /tmp/dev-kuiheng-1.img
+          tail -4 /tmp/build-dev1.log
+          sha256sum /tmp/dev-kernel-1.bin /tmp/dev-kuiheng-1.img
+
+      - name: 构建 dev（第 2 遍：判 DETERMINISTIC）
+        run: |
+          set -euo pipefail
+          make clean
+          make -j1 CC=gcc-12 > /tmp/build-dev2.log 2>&1 || { tail -50 /tmp/build-dev2.log; exit 1; }
+          d=0
+          for pair in "kernel.bin dev-kernel-1.bin" "kuiheng.img dev-kuiheng-1.img"; do
+            set -- $pair
+            if cmp -s "build/$1" "/tmp/$2"; then echo "PASS  DETERMINISTIC $1（两遍构建逐字节一致）"
+            else echo "FAIL  DETERMINISTIC $1（同环境两遍构建就不同，说明引入了非确定性）"; d=1; fi
+          done
+          sha256sum build/kernel.bin build/kuiheng.img
+          exit $d
+
+      - name: 构建 release
+        run: |
+          set -euo pipefail
+          make clean
+          make release -j1 CC=gcc-12 > /tmp/build-release.log 2>&1 || { tail -50 /tmp/build-release.log; exit 1; }
+          cp build/kernel.bin  /tmp/release-kernel.bin
+          cp build/kuiheng.img /tmp/release-kuiheng.img
+          tail -4 /tmp/build-release.log
+
+      - name: 大小与结构（硬判据）+ sha256（仅信息性，不当判据）
+        run: |
+          set -uo pipefail
+          fail=0
+          chk() {                       # 上限 / 精确值类硬判据
+            local f=$1 want=$2 got
+            got=$(stat -c%s "$f")
+            if [ "$got" = "$want" ]; then echo "PASS  $(basename "$f")  $got B"
+            else echo "FAIL  $(basename "$f")  got $got B want $want B"; fail=1; fi
+          }
+          chk_le() {                    # 编译产物大小只做上限硬判据（跨编译器版本字节可能变）
+            local f=$1 max=$2 got
+            got=$(stat -c%s "$f")
+            if [ "$got" -le "$max" ] && [ "$got" -gt 0 ]; then echo "PASS  $(basename "$f")  $got B（上限 $max B）"
+            else echo "FAIL  $(basename "$f")  $got B 超出上限 $max B（要抬高 boot.asm 的 KERNEL_SECTORS）"; fail=1; fi
+          }
+
+          echo "== 大小 =="
+          chk_le /tmp/dev-kernel-1.bin     $KERNEL_MAX_BYTES
+          chk_le /tmp/release-kernel.bin   $KERNEL_MAX_BYTES
+          chk    /tmp/dev-kuiheng-1.img    $IMG_BYTES
+          chk    /tmp/release-kuiheng.img  $IMG_BYTES
+          echo
+          echo "== 映像结构 =="
+          for img in /tmp/dev-kuiheng-1.img /tmp/release-kuiheng.img; do
+            sz=$(stat -c%s "$img")
+            secs=$(( (sz - 512) / 512 ))
+            if [ "$sz" = "$IMG_BYTES" ] && [ "$secs" = "$KERNEL_SECTORS" ]; then
+              echo "PASS  $(basename "$img")  1 boot + $secs kernel sectors"
+            else
+              echo "FAIL  $(basename "$img")  结构不对（size=$sz sectors=$secs）"; fail=1
+            fi
+          done
+          echo
+          echo "== sha256（信息性，不当判据）=="
+          echo "   宿主 gcc: $(gcc-12 -dumpfullversion) —— 与本机 Debian 12 / gcc 12.2.0 不同源，"
+          echo "   跨环境字节差异属正常，不作 DIFF 结论。逐字节可复现判据见 kuiheng-build013"
+          echo "   的 reproducible-build job（debian:12 容器，固定工具链）。"
+          sha256sum /tmp/dev-kernel-1.bin /tmp/dev-kuiheng-1.img /tmp/release-kernel.bin /tmp/release-kuiheng.img
+          exit $fail
+
+      - name: QEMU 启动验收（BIOS/MBR 路径）
+        run: |
+          set -uo pipefail
+          fail=0
+          echo "== dev =="
+          python3 tools/verify/boot_verify.py --img /tmp/dev-kuiheng-1.img --work /tmp/vd --expect dev || fail=1
+          echo "== release =="
+          python3 tools/verify/boot_verify.py --img /tmp/release-kuiheng.img --work /tmp/vr --expect release || fail=1
+          echo "== 键盘对照 =="
+          python3 tools/verify/kb_test.py --img /tmp/dev-kuiheng-1.img --work /tmp/kb || fail=1
+          exit $fail
+
+      # ── UEFI/GOP 路径 ─────────────────────────────────────────
+      - name: 构建 UEFI 应用（PE32+ + 静态校验）
+        run: |
+          set -euo pipefail
+          # 上一步留在 build/ 里的是 release 内核，而 UEFI 验收断言的是 dev 引导页（一行）。
+          # 先清干净、重出 dev 内核，再让 EFI 应用内嵌它，否则 --expect dev 会假失败。
+          make clean
+          make -j1 CC=gcc-12 > /tmp/build-dev3.log 2>&1 || { tail -50 /tmp/build-dev3.log; exit 1; }
+          cmp -s build/kernel.bin /tmp/dev-kernel-1.bin && echo "PASS  dev 内核与第 1 遍构建逐字节一致" \
+            || { echo "::error::重出的 dev 内核与第 1 遍不一致"; exit 1; }
+          make uefi CC=gcc-12 2>&1 | tee /tmp/build-uefi.log
+          # make uefi 里已跑 tools/verify/efi_verify.py；这里单独再跑一遍留完整输出
+          python3 tools/verify/efi_verify.py build-uefi/BOOTX64.EFI build-uefi/kernel.bin
+          file build-uefi/BOOTX64.EFI
+
+      - name: 打包 ESP（FAT12，\EFI\BOOT\BOOTX64.EFI）
+        run: |
+          set -euo pipefail
+          make esp
+          mdir -i build-uefi/esp.img ::/EFI/BOOT
+
+      - name: OVMF 引导验收（UEFI 路径，固件无 CSM）
+        run: |
+          set -uo pipefail
+          python3 tools/verify/uefi_verify.py \
+            --esp build-uefi/esp.img \
+            --ovmf "$OVMF_CODE" \
+            --work /tmp/uefi \
+            --expect dev
+          rc=$?
+          if [ $rc -ne 0 ]; then
+            echo "::error::UEFI 引导验收未通过"
+            echo "---- qemu 内部日志 ----"
+            cat /tmp/uefi/qemu-int.log 2>/dev/null || true
+            echo "---- 串口 ----"
+            cat /tmp/uefi/serial.log 2>/dev/null || true
+          fi
+          exit $rc
+
+      - name: 收产物
+        if: always()
+        run: |
+          mkdir -p out
+          cp /tmp/dev-kernel-1.bin /tmp/dev-kuiheng-1.img /tmp/release-kernel.bin /tmp/release-kuiheng.img out/ 2>/dev/null || true
+          cp build-uefi/BOOTX64.EFI build-uefi/esp.img out/ 2>/dev/null || true
+          cp /tmp/build-dev1.log /tmp/build-dev2.log /tmp/build-release.log /tmp/build-uefi.log out/ 2>/dev/null || true
+          cp /tmp/uefi/serial.log out/uefi-serial.log 2>/dev/null || true
+          cp /tmp/uefi/final.ppm out/uefi-final.ppm 2>/dev/null || true
+          ls -l out || true
+
+      - uses: actions/upload-artifact@v6
+        if: always()
+        with:
+          name: kuiheng-build013-uefi-artifacts
+          path: out/
