@@ -18,8 +18,20 @@ on:
     branches: [master]
   workflow_dispatch:
 
+# 权限白名单：显式列出的才授予，GitHub 语义下未列出的权限一律为 none。
+#   contents: read —— 只需要 checkout 拉源码
+#   刻意不授予：contents: write / actions: write / pull-requests / packages /
+#   id-token / checks / deployments。上传 artifact 走 runner 内置 token，
+#   不需要任何显式权限。
 permissions:
   contents: read
+
+# 并发去重：同一 ref 连续推送时取消上一次仍在跑的验收，避免旧提交的 run
+# 排队占 runner。master 的验收以最新提交为准；被取消的 run 在 UI 标 cancelled。
+# group 用 workflow 名而非硬编码字符串，重命名工作流时不会和别的流程撞组。
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
 
 env:
   # 镜像结构：1 个 512B 引导扇区 + 128 个内核扇区

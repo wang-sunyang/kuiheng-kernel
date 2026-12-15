@@ -33,9 +33,18 @@ on:
   # 修复 C1：不再随 push 自动运行，避免绿灯被误读成 master 状态。
   workflow_dispatch:
 
-# 修复 C2：本工作流只在本地 reset/replay，不向远端推送，最小权限就是 read。
+# 权限白名单：显式列出的才授予，未列出的权限一律为 none。
+#   contents: read —— 只需要 checkout 拉源码与 .kuiheng-ci/ 分片
+#   刻意不授予 contents: write：本工作流只在本地 reset/replay，不向远端推送。
+#   同样不授予 actions/pull-requests/packages/id-token/checks 等任何其余权限。
 permissions:
   contents: read
+
+# 并发去重：归档重放是手动触发的重活（QEMU + 两遍构建），同一 ref 只保留最新
+# 一次，重复触发时取消上一次，避免排队堆积。
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
 
 env:
   BRANCH: build013-0001-0012
