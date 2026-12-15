@@ -56,6 +56,14 @@ endif
 
 CFLAGS := -m32 -ffreestanding -fno-builtin -fno-stack-protector -fno-pie -fno-pic \
           -Wall -Wextra -O2 -I src $(BANNER_DEF) $(ASCII_DEF)
+
+# 修复 E4：-Wall -Wextra 已在上一行常开；-Werror 单独做开关而不是直接钉死：
+# 内核代码目前对「新警告」尚未完全免疫，不同 gcc 小版本的 -Wextra 警告集合会漂，
+# 直接 -Werror 会让一次工具链小升级把构建打断。需要严卡时用 `make STRICT=1`。
+# （本轮已把 src 下所有 unused-function 警告清掉，STRICT=1 现在是干净通过的。）
+ifeq ($(STRICT),1)
+CFLAGS += -Werror
+endif
 LDFLAGS := -m elf_i386 -T src/linker.ld --nostdlib -no-pie
 # 注意：gfx*.o 追加在最后，绝不插到中间——.text 里 ring3 用户代码的
 # 地址（0x10300）与用户字符串页依赖已有 OBJS 顺序，插队会再次把它挤出

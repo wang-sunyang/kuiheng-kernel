@@ -18,6 +18,11 @@
 /* Set up page directories, private data pages and initial kernel frames. */
 void process_init(void);
 
+/* 安全修复 S1：ring3 页权限的唯一出处（process.c 实现）。
+ * 返回 0 = 内核专用，0x05 = ring3 只读（用户代码段），0x07 = ring3 可读写。
+ * kernel.c 的内核页表与每个进程的页表都调用它，避免地址白名单两处漂移。 */
+unsigned int user_page_pte_flags(unsigned int vaddr);
+
 /* Switch to process idx's address space (loads its CR3). */
 void process_switch(int idx);
 

@@ -208,6 +208,19 @@ kernel_entry.asm (32-bit) -> kernel.c
   │  - SYS_PRINT validates EBX buffer is inside a user page; passing
   │    0xB8000 (VGA) returns -EFAULT (0xFFFFFFF2) without dereferencing it.
   │
+  │  内存隔离加固（本补丁）：
+  │  - 用户代码独立成段：.usertext（shell_program / user_program），
+  │    .data 之后 4KB 对齐，链接器符号 kh_user_text_start/end 界定。
+  │    原来用户汇编混在 .text 里，而 .text 首页就是 0x10000，页表只能
+  │    整页授予 U/S=1 —— 内核代码页等于对 ring3 可写。
+  │  - 用户数据 .userdata 之后同样 ALIGN(4096) 才放 .bss，
+  │    否则 .userdata 那页的邻居就是页表/位图，整页授权会一起暴露。
+  │  - 页权限统一由 user_page_pte_flags() 给出（0x05 用户只读 / 0x07 用户读写），
+  │    setup_paging() 与 process.c 不再各自维护一套硬编码地址表。
+  │  - 系统调用参数校验改为「段级」：缓冲区必须完整落在
+  │    .usertext / .userdata / 用户栈 / 私有页的字节区间内，
+  │    不再按「段首所在页」放行整页。
+  │
   │  Build 009 MULTI-PROCESS:
   │  - process_init() builds 2 page directories, each with its own PDE[0]
   │    page table; other PDEs copied from kernel (identity kernel map).

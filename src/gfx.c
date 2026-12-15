@@ -197,16 +197,29 @@ static const kh_asc_glyph_t *find_asc(char ch)
     return 0;
 }
 
+/* 修复 G1：帧缓冲写入统一走这里，越界像素直接丢。
+ * 原来 blit_* 直接算 VGA_FB[(y0+r)*320 + x0 + c]：一旦 x0 为负（居中算出
+ * 负偏移）或 y0+r 超出 200，就会写到 VGA_FB 之外（帧缓冲只有 64000 字节），
+ * 而 VGA_FB 是 0xA0000 的显存窗口 —— 那一片后面不是可随便写的地方。 */
+static void fb_pixel(int x, int y, unsigned char col)
+{
+    if (x < 0 || y < 0 || x >= 320 || y >= 200) return;
+    VGA_FB[y * 320 + x] = col;
+}
+
+/* 修复 G1：行范围先裁一次，避免每像素重复判 y。 */
 static void blit_wide(int x0, int y0, const unsigned char *bm, unsigned char col)
 {
     int r, c;
     for (r = 0; r < KH_CJK_H; r++) {
+        int y = y0 + r;
         const unsigned char *row = bm + r * KH_CJK_ROWBYTES;
         unsigned int v = ((unsigned int)row[0] << 24) | ((unsigned int)row[1] << 16) |
                          ((unsigned int)row[2] << 8)  |  (unsigned int)row[3];
         if (!v) continue;
+        if (y < 0 || y >= 200) continue;
         for (c = 0; c < KH_CJK_W; c++) {
-            if (v & (1u << (31 - c))) VGA_FB[(y0 + r) * 320 + x0 + c] = col;
+            if (v & (1u << (31 - c))) fb_pixel(x0 + c, y, col);
         }
     }
 }
@@ -215,10 +228,12 @@ static void blit_asc(int x0, int y0, const unsigned char *bm, unsigned char col)
 {
     int r, c;
     for (r = 0; r < KH_ASC_H; r++) {
+        int y = y0 + r;
         unsigned char v = bm[r];
         if (!v) continue;
+        if (y < 0 || y >= 200) continue;
         for (c = 0; c < KH_ASC_W; c++) {
-            if (v & (0x80u >> c)) VGA_FB[(y0 + r) * 320 + x0 + c] = col;
+            if (v & (0x80u >> c)) fb_pixel(x0 + c, y, col);
         }
     }
 }
@@ -240,7 +255,11 @@ static void draw_banner(void)
     for (i = 0; i < FB_BYTES; i++) VGA_FB[i] = 0;
     for (l = 0; l < kh_banner_line_count; l++) {
         const kh_banner_line_t *ln = &kh_banner_lines[l];
-        int x = (320 - line_width(ln)) / 2;
+        /* 修复 G1 配套：行宽超过 320 时 (320 - w) 变负，x 也变负，
+         * 于是整行从屏幕左侧外面开始画（并且旧 blit 会写到缓冲外）。
+         * clamp 到 0，超宽的行就从左边缘开始、右边截掉。 */
+        int lw = line_width(ln);
+        int x = (lw >= 320) ? 0 : (320 - lw) / 2;
         for (k = 0; k < (int)ln->len; k++) {
             unsigned short cp = ln->cps[k];
             const kh_cjk_glyph_t *g = find_cjk(cp);

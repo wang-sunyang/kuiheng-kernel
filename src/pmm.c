@@ -12,6 +12,11 @@
 /* Kernel end symbol provided by linker.ld (4KB-aligned). */
 extern unsigned char _kernel_end[];
 
+/* 内核镜像起始物理地址：与 boot.asm 里 MBR 把内核读到 0x10000、以及
+ * linker.ld 的 . = 0x10000 保持一致。抽成常量，pmm_init 与 pmm_free_page
+ * 共用同一口径，避免两处各写一个 0x10000 然后漂移。 */
+#define KH_KERNEL_PHYS_START 0x10000u
+
 /* Bitmap: one bit per physical page. MAX_PAGES/8 = 4096 bytes = 1 page. */
 static unsigned char page_bitmap[MAX_PAGES / 8];
 static unsigned int total_pages = 0;
@@ -76,8 +81,8 @@ void pmm_init(void)
         }
     }
 
-    /* Reserve the kernel image: 0x10000 up to _kernel_end. */
-    unsigned long long kstart = 0x10000;
+    /* Reserve the kernel image: KH_KERNEL_PHYS_START up to _kernel_end. */
+    unsigned long long kstart = KH_KERNEL_PHYS_START;
     unsigned long long kend   = (unsigned long long)(unsigned long)_kernel_end;
     for (unsigned long long a = kstart; a < kend; a += PAGE_SIZE) {
         mark_used_page(a);
@@ -104,8 +109,25 @@ void *pmm_alloc_page(void)
 void pmm_free_page(void *addr)
 {
     unsigned long a = (unsigned long)addr;
+
+    /* 修复 M3：原来 a/PAGE_SIZE 直接取整 —— 非页对齐地址会被算到"所在页"
+     * 上然后静默释放掉一整页别人的内存（kfree 传进来的可是块指针，虽然
+     * 现在已有归属校验，但接口本身不该这么脆）。非对齐一律拒绝。 */
+    if (a & (PAGE_SIZE - 1)) return;
+
     unsigned int p = (unsigned int)(a / PAGE_SIZE);
     if (p == 0 || p >= MAX_PAGES) return;
+
+    /* 保留区不许归还：低 1MB（实模式 IVT/BDA、MBR 及引导加载器）和
+     * 内核镜像本体（0x10000 起，到 _kernel_end）。这些页一旦被 pmm
+     * 判成 free，下一次 pmm_alloc_page 就会把它交给堆/进程，踩内核。 */
+    if (p < 256) return;
+    {
+        unsigned int ks = (unsigned int)((unsigned long)KH_KERNEL_PHYS_START / PAGE_SIZE);
+        unsigned int ke = (unsigned int)((unsigned long)_kernel_end / PAGE_SIZE);
+        if (p >= ks && p <= ke) return;
+    }
+
     if (bitmap_test(p)) {
         bitmap_clear(p);
         free_pages++;

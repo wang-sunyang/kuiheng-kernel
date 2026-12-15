@@ -32,6 +32,10 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 40
     steps:
+      # 修复 C2（部分）：第三方 action 用 tag 而不是 commit SHA 固定，
+      # tag 可以被上游改指向，供应链上属于可变引用。要彻底堵住得换成
+      # `@<40 位 commit SHA>  # v5` 的形式；此处不写死 SHA，避免填进一个
+      # 未经验证的值反而制造假安全，留作发布前的显式动作。
       - uses: actions/checkout@v5
         with:
           fetch-depth: 0
@@ -47,6 +51,12 @@ jobs:
           ld --version | head -1
           objcopy --version | head -1
           qemu-system-x86_64 --version | head -1
+          # 修复 C3：把真正装上的包版本落盘。原来只打印 --version 首行，
+          # 出问题时无法确认到底是哪一版 ovmf / qemu 导致行为差异。
+          dpkg-query -W -f='${Package}=${Version}\n' \
+            nasm gcc-12 gcc-12-multilib binutils qemu-system-x86 \
+            ovmf mtools dosfstools python3 \
+            | tee "$GITHUB_WORKSPACE/toolchain-versions.txt"
           OVMF_CODE=""
           for c in /usr/share/OVMF/OVMF_CODE_4M.fd /usr/share/OVMF/OVMF_CODE.fd \
                    /usr/share/edk2/x64/OVMF_CODE.fd /usr/share/edk2/x64/OVMF_CODE.4m.fd \
@@ -204,6 +214,7 @@ jobs:
           cp /tmp/build-dev1.log /tmp/build-dev2.log /tmp/build-release.log /tmp/build-uefi.log out/ 2>/dev/null || true
           cp /tmp/uefi/serial.log out/uefi-serial.log 2>/dev/null || true
           cp /tmp/uefi/final.ppm out/uefi-final.ppm 2>/dev/null || true
+          cp toolchain-versions.txt out/ 2>/dev/null || true
           ls -l out || true
 
       - uses: actions/upload-artifact@v6

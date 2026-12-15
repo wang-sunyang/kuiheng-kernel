@@ -1,6 +1,21 @@
-name: kuiheng-build013
+name: kuiheng-build013-legacy-replay
 
-# 夔衡 Kuiheng — Build 013 的补丁序列在 GitHub 上真跑一遍。
+# ============================================================
+#  已退役为「历史补丁重放」，不再代表 master 的可构建状态。
+#
+#  修复 C1：这个 workflow 原来叫 kuiheng-build013，看起来像主线 CI，
+#  但它验的根本不是 master —— 它先从 .kuiheng-ci/chunk-* 里 base64+xz
+#  解出一串补丁，git reset --hard 到固定基线 6e8c0cb，再 git am 重放
+#  0001–0012。也就是说：这个工作流绿灯，只说明「历史补丁还能重放出
+#  当时的 tree」，完全推不出「现在的 master 能构建」。
+#
+#  改正方式：
+#    - 主线状态由 kuiheng-build013-uefi 负责（直接 checkout master 构建，
+#      验 BIOS + UEFI 两条引导路径）；
+#    - 本文件保留为归档用途，只在 workflow_dispatch 手动触发，不再挂 push。
+# ============================================================
+
+# 夔衡 Kuiheng — Build 013 的补丁序列在 GitHub 上真跑一遍（历史归档）。
 # 输入：.kuiheng-ci/chunk-*（xz 压缩的 0001–0012 补丁序列 + 验收脚本，base64 分片）
 # 不做的事：不改仓库名，不动 master。
 # 重放基线：固定 Build 012 末尾 6e8c0cb5e7cd835751d179ae1441b166e52facba（PATCH_BASE_SHA），不跟随 origin/master。
@@ -15,12 +30,12 @@ name: kuiheng-build013
 #      与本机基线不同源，故不用它做可复现判据。
 
 on:
-  push:
-    branches: [build013-0001-0012]
+  # 修复 C1：不再随 push 自动运行，避免绿灯被误读成 master 状态。
   workflow_dispatch:
 
+# 修复 C2：本工作流只在本地 reset/replay，不向远端推送，最小权限就是 read。
 permissions:
-  contents: write
+  contents: read
 
 env:
   BRANCH: build013-0001-0012

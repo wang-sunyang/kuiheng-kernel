@@ -298,13 +298,35 @@ efi_status EFIAPI efi_main(efi_handle image_handle, efi_system_table *st)
     put_str("jumping to protected mode...\n");
     BS->Stall(300000);
 
-    /* ---- 6. 退出启动服务，跳内核 ---- */
+    /* ---- 6. 退出启动服务，跳内核 ----
+     * 修复 U1/U2：
+     *   U2 原来每轮开头都写 map_size = sizeof(map_buf)，把上一轮
+     *      GetMemoryMap 因 EFI_BUFFER_TOO_SMALL 回填的"真实所需大小"覆盖掉，
+     *      所以重试永远用同一个偏小的缓冲，必然继续 BUFFER_TOO_SMALL —— 重试形同虚设。
+     *      现在第一轮用整个缓冲区，之后的轮次沿用回填值（不超缓冲区上限）。
+     *   U1 原来循环跑完不管成没成功都无条件跳内核。若 ExitBootServices 一直失败，
+     *      固件仍持有定时器/中断，跳过去就是随机三连崩。
+     *      现在失败就打印原因并停住，不再无脑跳。 */
+    efi_status es = (efi_status)~0ull;   /* 非 EFI_SUCCESS 的哨兵值 */
     for (unsigned int attempt = 0; attempt < 4; attempt++) {
-        map_size = sizeof(map_buf);
-        if (BS->GetMemoryMap(&map_size, map_buf, &map_key, &desc_size, &desc_ver) != EFI_SUCCESS)
+        if (attempt == 0) {
+            map_size = sizeof(map_buf);
+        } else if (map_size > sizeof(map_buf)) {
+            map_size = sizeof(map_buf);   /* 回填值比缓冲还大，只能按缓冲上限再来 */
+        }
+        es = BS->GetMemoryMap(&map_size, map_buf, &map_key, &desc_size, &desc_ver);
+        if (es != EFI_SUCCESS) {
+            BS->Stall(10000);             /* 让固件先把该收的收了 */
             continue;
-        if (BS->ExitBootServices(image_handle, map_key) == EFI_SUCCESS)
-            break;
+        }
+        es = BS->ExitBootServices(image_handle, map_key);
+        if (es == EFI_SUCCESS) break;
+        /* 失败通常还是因为内存图变了：下一轮重新取图（map_size 保留回填值）。 */
+    }
+
+    if (es != EFI_SUCCESS) {
+        put_str("ExitBootServices failed, staying in firmware (no jump)\n");
+        for (;;) { __asm__ volatile ("hlt"); }
     }
 
     void (*tramp)(u32) = (void (*)(u32))(u64)KH_TRAMP_ADDR;

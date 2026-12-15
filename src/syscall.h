@@ -43,13 +43,13 @@
 /* 命令行长度的硬上限（与 syscall_asm.asm 里 `cmdline times 64` 一致）。 */
 #define CMDLINE_MAX       64
 
-/* --- User address-space layout (Build 008 isolation) ---
- * Pages flagged U/S=1 (ring 3 may access), everything else U/S=0.
- * The user demo program is linked at 0x10000, its strings at 0x11000,
- * and its stack at 0x94000. */
-#define USER_CODE_PAGE   0x10000u
-#define USER_DATA_PAGE   0x11000u
-#define USER_DATA_PAGE2  0x12000u
+/* --- User address-space layout ---
+ * 安全修复 S1/S2：用户代码段与用户数据段的位置**不再硬编码**。
+ * 它们由 linker.ld 单独成段并导出符号：
+ *   .usertext -> kh_user_text_start / kh_user_text_end（ring3 只读）
+ *   .userdata -> kh_user_data_start / kh_user_data_end（ring3 可读写）
+ * 页权限统一由 process.c 的 user_page_pte_flags() 给出。
+ * 下面只剩栈地址仍是常量（栈是运行期约定，不是镜像布局）。 */
 #define USER_STACK_BASE  0x93000u
 #define USER_STACK_TOP   0x95000u
 

@@ -13,6 +13,7 @@
 #include "pmm.h"
 #include "gdt.h"
 #include "sched.h"
+#include "syscall.h"   /* USER_STACK_BASE / USER_STACK_TOP（ring3 地址布局） */
 
 struct process_space {
     unsigned int pd[1024] __attribute__((aligned(4096)));   /* page directory */
@@ -59,7 +60,7 @@ static void puts_at(int row, int col, const char *s, unsigned char color)
      * 那会破坏 R6 定下的「状态行独占一行」。 */
     while (*s && col < 80) putc(row, col++, *s++, color);
 }
-static void putdec(int row, int col, unsigned int v, unsigned char color)
+static __attribute__((unused)) void putdec(int row, int col, unsigned int v, unsigned char color)
 {
     char buf[12];
     int n = 0;
@@ -67,7 +68,7 @@ static void putdec(int row, int col, unsigned int v, unsigned char color)
     while (v) { buf[n++] = '0' + (v % 10); v /= 10; }
     for (int i = 0; i < n; i++) putc(row, col + i, buf[n - 1 - i], color);
 }
-static void puthex8(int row, int col, unsigned int v, unsigned char color)
+static __attribute__((unused)) void puthex8(int row, int col, unsigned int v, unsigned char color)
 {
     const char h[] = "0123456789ABCDEF";
     for (int i = 0; i < 8; i++) putc(row, col + i, h[(v >> (28 - i * 4)) & 0xF], color);
@@ -78,17 +79,42 @@ static void puthex8(int row, int col, unsigned int v, unsigned char color)
  * .userdata 段里。原来这张表把页号写死成 0x12000，Build 013 的 .text
  * 一长，字符串就漂到 0x133xx（不在表里）-> ring3 写 cmdline 立刻 #PF。
  * 改成按链接器符号判定，代码再长也不会踩同一个坑。 */
+/* 用户段的起止由 linker.ld 给出（.usertext / .userdata），不再硬编码页号。 */
+extern char kh_user_text_start[], kh_user_text_end[];
 extern char kh_user_data_start[], kh_user_data_end[];
-static int is_user_page(unsigned int vaddr)
+
+/* 段落是否覆盖该虚拟页；落则返回该段应有的 PTE 权限。
+ * 段尾未页对齐时，最后一页也算在内（vaddr 是页首且 vaddr < end）。 */
+static unsigned int segment_pte_flags(char *seg_start, char *seg_end,
+                                      unsigned int vaddr, unsigned int flags)
 {
-    if (vaddr == 0x10000u || vaddr == 0x11000u || vaddr == 0x12000u ||
-        vaddr == 0x93000u || vaddr == 0x94000u ||
-        vaddr == PROC_PRIVATE_VADDR) {
-        return 1;
-    }
-    unsigned int s = (unsigned int)(unsigned long)kh_user_data_start & ~0xFFFu;
-    unsigned int e = (unsigned int)(unsigned long)kh_user_data_end;
-    return vaddr >= s && vaddr < e;
+    unsigned int s = (unsigned int)(unsigned long)seg_start & ~0xFFFu;
+    unsigned int e = (unsigned int)(unsigned long)seg_end;
+    if (e > s && vaddr >= s && vaddr < e) return flags;
+    return 0;
+}
+
+/* 安全修复 S1：ring3 页权限的唯一出处。
+ * 内核页表（kernel.c setup_paging）和每个进程的页表（process_init）都只
+ * 调用这里，不再各自维护一份硬编码地址白名单 —— 历史缺陷正是两处漂移：
+ * 白名单把 0x10000 整页开给 ring3，而 0x10000 正是内核 .text 的首页。
+ *   返回 0    = 该页不给 ring3（U/S=0，内核专用）
+ *        0x05 = ring3 只读（用户代码段 .usertext）
+ *        0x07 = ring3 可读写（用户数据 .userdata / 用户栈） */
+unsigned int user_page_pte_flags(unsigned int vaddr)
+{
+    unsigned int f;
+
+    f = segment_pte_flags(kh_user_text_start, kh_user_text_end, vaddr, 0x05);
+    if (f) return f;
+
+    f = segment_pte_flags(kh_user_data_start, kh_user_data_end, vaddr, 0x07);
+    if (f) return f;
+
+    /* 用户栈两页（0x93000 / 0x94000）。 */
+    if (vaddr == USER_STACK_BASE || vaddr == USER_STACK_TOP - 0x1000u) return 0x07;
+
+    return 0;
 }
 
 /* Build an initial ring-3 interrupt frame on a kernel stack so that
@@ -132,12 +158,17 @@ void process_init(void)
         for (int i = 0; i < 1024; i++) s->pd[i] = kpd[i];
 
         /* Distinct physical page for this process's private data. */
+        /* 安全修复 M4：pmm_alloc_page() 可能返回 0（PMM 池空）。原来不判空，
+         * 于是下面往物理地址 0 写 4096 字节 —— 那是实模式 IVT/BDA，
+         * 并且该进程的运行栈也被指到那里。分配失败就把该进程标为不可调度。 */
         void *page = pmm_alloc_page();
         s->private_phys = (unsigned int)(unsigned long)page;
-        unsigned char *pp = (unsigned char *)page;
-        for (int i = 0; i < 4096; i++) pp[i] = 0;
-        pp[0] = (unsigned char)('A' + p);
-        pp[1] = '\0';
+        if (page) {
+            unsigned char *pp = (unsigned char *)page;
+            for (int i = 0; i < 4096; i++) pp[i] = 0;
+            pp[0] = (unsigned char)('A' + p);
+            pp[1] = '\0';
+        }
 
         /* Build page table for first 4MB. */
         for (int i = 0; i < 1024; i++) {
@@ -146,9 +177,11 @@ void process_init(void)
             unsigned int flags = 0x03;               /* supervisor by default */
             if (vaddr == PROC_PRIVATE_VADDR) {
                 phys = s->private_phys;
-                flags = 0x07;
-            } else if (is_user_page(vaddr)) {
-                flags = 0x07;                        /* user accessible */
+                /* 没拿到物理页时不能保留 U/S=1：那等于把物理 0 页交给 ring3。 */
+                flags = s->private_phys ? 0x07 : 0x03;
+            } else {
+                unsigned int uflags = user_page_pte_flags(vaddr);
+                if (uflags) flags = uflags;          /* 用户代码段只读；数据/栈可写 */
             }
             s->pt[i] = phys | flags;
         }
@@ -162,7 +195,7 @@ void process_init(void)
                                       : (unsigned int)(unsigned long)user_program;
         s->saved_esp = build_initial_frame(s->kernel_stack_top, entry, PROC_USER_STACK);
         s->switches = 0;
-        s->alive     = 1;
+        s->alive     = page ? 1 : 0;          /* 分配失败的进程不参与调度 */
         s->fault_vec = 0;
         s->fault_err = 0;
         s->fault_eip = 0;
@@ -240,21 +273,34 @@ static void show_stats(int active)
     (void)active;
 }
 
+static void kpanic_puts(int row, const char *s, unsigned char color);
+
 void process_sched_start(void)
 {
     process_mode = 1;
-    current_proc = 0;
-    show_stats(0);
 
-    /* Load process 0 CR3 and its kernel stack as esp0. */
-    write_cr3((unsigned int)(unsigned long)spaces[0].pd);
-    tss_set_kernel_stack(spaces[0].kernel_stack_top - 16, KERNEL_DS);
+    /* 安全修复 M4 配套：进程 0 可能因为 pmm_alloc_page() 返回 0 被标成
+     * 不可调度（saved_esp 也就没建）。原来这里无条件 iret 到
+     * spaces[0].saved_esp，那就是跳 0 跑飞。现在挑第一个可跑进程，
+     * 一个都没有就在屏上报错停住。 */
+    int first = -1;
+    for (int i = 0; i < MAX_PROCESSES; i++) {
+        if (spaces[i].alive) { first = i; break; }
+    }
+    if (first < 0) {
+        kpanic_puts(24, "no runnable process: pmm out of pages", 0x4F);
+        for (;;) __asm__ volatile ("cli; hlt");
+    }
+    current_proc = first;
+    show_stats(first);
+
+    /* Load the chosen process's CR3 and its kernel stack as esp0. */
+    write_cr3((unsigned int)(unsigned long)spaces[first].pd);
+    tss_set_kernel_stack(spaces[first].kernel_stack_top - 16, KERNEL_DS);
 
     /* popad + iret into ring 3 (never returns). */
-    start_first_task(spaces[0].saved_esp);
+    start_first_task(spaces[first].saved_esp);
 }
-
-static void kpanic_puts(int row, const char *s, unsigned char color);
 
 unsigned int process_timer_tick(unsigned int current_esp)
 {

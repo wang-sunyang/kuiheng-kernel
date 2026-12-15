@@ -162,7 +162,7 @@ static unsigned int read_cr0(void)
     return cr0;
 }
 
-static unsigned int read_cr3(void)
+static __attribute__((unused)) unsigned int read_cr3(void)
 {
     unsigned int cr3;
     __asm__ volatile ("mov %%cr3, %0" : "=r"(cr3));
@@ -195,15 +195,14 @@ static unsigned int setup_paging(void)
             /* Default: Present + ReadWrite, SUPERVISOR only (0x03). */
             unsigned int flags = 0x03;
 
-            /* Promote only the ring-3 demo's pages to user-accessible (0x07):
-             *   user code 0x10000, user string data 0x11000,
-             *   user stack 0x93000 & 0x94000. */
-            if (vaddr == USER_CODE_PAGE  ||
-                vaddr == USER_DATA_PAGE  ||
-                vaddr == USER_STACK_BASE ||
-                vaddr == USER_STACK_TOP - 0x1000) {
-                flags = 0x07;
-            }
+            /* 安全修复 S1：ring3 页权限不再在这里写死地址白名单。
+             * 原来这里把 0x10000 / 0x11000 / 0x12000 整页开成 U/S=1+W，
+             * 而 0x10000 是 .text 的第一页 —— 内核代码页对 ring3 可写。
+             * 现在统一问 process.c 的 user_page_pte_flags()：
+             *   .usertext（shell_program / user_program）-> 只读
+             *   .userdata（prompt / cmdline）+ 用户栈两页  -> 可读写 */
+            unsigned int uflags = user_page_pte_flags(vaddr);
+            if (uflags) flags = uflags;
             page_tables[t][i] = (unsigned int)phys | flags;
         }
         /* PDE t points to page_tables[t]; PDE[0] needs U/S=1 so the per-page
@@ -231,7 +230,7 @@ static unsigned int setup_paging(void)
  *  Compute total RAM from E820 entries (sum of all type=1 regions,
  *  taking the highest end address as installed memory).
  * ------------------------------------------------------------ */
-static unsigned long long get_total_ram_mb(void)
+static __attribute__((unused)) unsigned long long get_total_ram_mb(void)
 {
     unsigned long long max_end = 0;
     unsigned short count = E820_COUNT;
@@ -249,7 +248,7 @@ static unsigned long long get_total_ram_mb(void)
 /* ------------------------------------------------------------
  *  Show a few E820 entries on screen
  * ------------------------------------------------------------ */
-static void show_e820_entries(void)
+static __attribute__((unused)) void show_e820_entries(void)
 {
     unsigned short count = E820_COUNT;
     int row = 11;

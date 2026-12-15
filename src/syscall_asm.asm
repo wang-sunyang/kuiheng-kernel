@@ -13,23 +13,28 @@ global syscall_stub
 global user_program
 
 ; ------------------------------------------------------------
-;  void switch_to_user(unsigned int user_eip, unsigned int user_esp);
+;  void switch_to_user(unsigned int user_eip, unsigned int user_esp,
+;                      unsigned int user_eflags);
 ;  Uses IRET to drop from ring 0 into ring 3 by crafting a stack frame.
-;  args: [ebp+8]=user_eip, [ebp+12]=user_esp
+;  args: [ebp+8]=user_eip, [ebp+12]=user_esp, [ebp+16]=user_eflags
+;
+;  安全修复 Y3：EFLAGS 不再写死 0x002（IF=0）。IF 的取值由 C 侧决定：
+;  调用方只有在 PIC 重映射完成、process_mode 已启用（定时器能正确落到
+;  irq0_stub）时才传 IF=1，否则仍传 IF=0。这样 ring3 的抢占语义与
+;  process.c build_initial_frame() 建的第一帧（EFLAGS=0x202）保持一致，
+;  而不是两条路径各说一套。
 ; ------------------------------------------------------------
 switch_to_user:
     push ebp
     mov ebp, esp
     mov eax, [ebp + 8]              ; user_eip
     mov ecx, [ebp + 12]             ; user_esp
+    mov edx, [ebp + 16]             ; user_eflags
 
     sub esp, 20                     ; build IRET frame (5 dwords)
     mov [esp + 0],  eax             ; EIP    = user entry
     mov dword [esp + 4],  0x1B      ; CS     = user code (RPL 3)
-    ; EFLAGS = 0x2 (IF=0): interrupts stay OFF during the ring3 demo,
-    ; because the PIC is remapped only later in sched_init().  With IF=1
-    ; the timer IRQ would hit default vector 8 (#DF) -> triple fault.
-    mov dword [esp + 8],  0x002     ; EFLAGS = IF clear
+    mov [esp + 8],  edx             ; EFLAGS = 调用方给定（IF 由它负责）
     mov [esp + 12], ecx             ; ESP    = user stack
     mov dword [esp + 16], 0x23      ; SS     = user data (RPL 3)
     iret                            ; -> ring 3 (never returns here normally)
@@ -82,6 +87,14 @@ syscall_stub:
 ;  Reads keys via SYS_GETC, echoes via SYS_PUTC, buffers a line,
 ;  and calls SYS_EXEC on Enter.  Never exits; timer preempts it.
 ; ------------------------------------------------------------
+; ------------------------------------------------------------
+;  安全修复 S1：以下两段代码是 ring3 实际执行的用户代码，单独放进
+;  .usertext 段（linker.ld 用 kh_user_text_start/kh_user_text_end 界定，
+;  页表授予 U/S=1 且只读）。切换段之后，此文件里后续的 syscall_stub /
+;  switch_to_user 等内核路径仍留在 .text（上面 section .text）。
+; ------------------------------------------------------------
+section .usertext
+
 global shell_program
 shell_program:
     ; Print initial prompt "kuiheng> "

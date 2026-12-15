@@ -35,6 +35,17 @@ static void print_fname(const char *name, unsigned int maxlen)
     if (kprint) kprint(name, n);
 }
 
+/* 无符号十进制打印，缓冲按 uint32 上限（10 位）定长，与业务常量无关。
+ * 修复 E1：cmd_ls 原来用 char[8] 手工倒序攒数字，位数上限与 FS_* 隐式耦合。 */
+static void print_dec(unsigned int v)
+{
+    char buf[10];
+    int n = 0;
+    if (!v) buf[n++] = '0';
+    while (v && n < 10) { buf[n++] = (char)('0' + (v % 10u)); v /= 10u; }
+    for (int k = n - 1; k >= 0; k--) kprint(&buf[k], 1);
+}
+
 /* Build 012: list NGFS directory contents via the real fs_* API. */
 static void cmd_ls(void)
 {
@@ -52,16 +63,13 @@ static void cmd_ls(void)
             unsigned int namelen = 0;
             while (namelen < FS_FILENAME_LEN && in->name[namelen]) namelen++;
             for (unsigned int p = namelen; p < FS_FILENAME_LEN; p++) kprint(" ", 1);
-            /* size (decimal) */
-            char sz[8]; int n = 0; unsigned int v = in->size;
-            if (!v) sz[n++] = '0';
-            while (v) { sz[n++] = '0' + (v % 10); v /= 10; }
-            for (int k = n - 1; k >= 0; k--) kprint(&sz[k], 1);
+            /* size / block (decimal)
+             * 修复 E1：原来用 char sz[8] / char b[8] 手工倒序攒数字，
+             * 位数上限和 FS_* 常量是隐式耦合的（一旦块大小或块号变大就写越界）。
+             * 改成 helper 用一个 uint32 定长缓冲（最多 10 位）打印。 */
+            print_dec(in->size);
             kprint("     ", 5);
-            char b[8]; int m = 0; v = in->block;
-            if (!v) b[m++] = '0';
-            while (v) { b[m++] = '0' + (v % 10); v /= 10; }
-            for (int k = m - 1; k >= 0; k--) kprint(&b[k], 1);
+            print_dec(in->block);
             kprint("\n", 1);
             count++;
         }
@@ -113,7 +121,14 @@ static int do_write(const char *rest, unsigned int restlen)
 
     const char *text = rest + split + 1;
     unsigned int textlen = restlen - split - 1;
-    if (textlen > FS_MAX_FILESIZE) textlen = FS_MAX_FILESIZE;
+    /* 修复 Y2：原来超长就直接截到 FS_MAX_FILESIZE 然后照常回 "Wrote N"，
+     * 调用方（ring3 程序）无从知道后面半截被丢了 —— 静默数据丢失。
+     * 现在明确报错并返回 0，由用户自己决定要不要切短再写。 */
+    if (textlen > FS_MAX_FILESIZE) {
+        static const char msg[] = "write: text too long, nothing written\n";
+        kprint(msg, sizeof(msg) - 1);
+        return 0;
+    }
 
     int fd = fs_lookup(fname);
     if (fd < 0) fd = fs_create(fname);
@@ -145,9 +160,14 @@ static unsigned int sys_exec(const char *cmd, unsigned int len)
         return 1;
     }
     /* Build 013: `uname` / `uname -s` 输出产品名 "kuiheng"（不是厂牌）。 */
+    /* 修复 Y1：原判定 (len>=4 && cmd[0..3]=="unam" && len>=6 && cmd[5]==' ')
+     * 有三个毛病：① 没校验 cmd[4]，"unamX 任意" 也算 uname；
+     * ② 偏移错一位 —— "uname -s" 的第 6 个字符是 '-'(cmd[5])，
+     *    真正的空格在 cmd[4] 之后；③ len>=4 被 len>=6 完全覆盖，是死条件。
+     * 正确写法：完整 5 字母 "uname"，且后面要么结束、要么空格再带参数。 */
     if (str_eq(cmd, "uname", len) ||
-        (len >= 4 && cmd[0]=='u' && cmd[1]=='n' && cmd[2]=='a' && cmd[3]=='m' &&
-         len >= 6 && cmd[5]==' ')) {
+        (len >= 7 && cmd[0]=='u' && cmd[1]=='n' && cmd[2]=='a' &&
+         cmd[3]=='m' && cmd[4]=='e' && cmd[5]==' ')) {
         static const char s[] = KH_SYSNAME "\n";
         kprint(s, sizeof(s) - 1);
         return 1;
@@ -200,7 +220,11 @@ static unsigned int sys_exec(const char *cmd, unsigned int len)
 /* sched.c provides the IDT gate installer */
 /* Assembly-provided helpers (in syscall_asm.asm) */
 extern void syscall_stub(void);              /* int 0x80 handler entry */
-extern void switch_to_user(unsigned int user_eip, unsigned int user_esp);
+/* 修复 Y3：第三个参数是进 ring3 后的 EFLAGS。
+ * 原实现把 EFLAGS 写死成 0x002（IF=0），于是这条路径进去的 ring3 任务
+ * 关中断跑 —— 与 build_initial_frame 给的 0x202 不一致，时钟抢占失效。 */
+extern void switch_to_user(unsigned int user_eip, unsigned int user_esp,
+                           unsigned int user_eflags);
 
 /* 0xEE = present, DPL3, 32-bit interrupt gate (callable from ring 3). */
 #define IDT_GATE_DPL3 0xEE
@@ -234,16 +258,21 @@ static int range_ok(unsigned int base, unsigned int ptr, unsigned int len)
  * 的 .userdata 段决定（kh_user_data_start/end），不再写死 0x12000。
  * 内核代码一长，页号就会变，写死的那份白名单会把 ring3 自己的缓冲区
  * 判成非法 -> SYS_PRINT 直接 EFAULT、SYS_EXEC 永远拒绝。 */
-extern char kh_user_data_start[], kh_user_data_end[];
+extern char kh_user_text_start[], kh_user_text_end[];   /* .usertext（ring3 代码段） */
+extern char kh_user_data_start[], kh_user_data_end[];   /* .userdata（prompt / cmdline） */
 
-static int user_data_ok(unsigned int ptr, unsigned int len)
+/* 安全修复 S2：按「段的真实起止」判定，而不是按页枚举。
+ * 原实现把 [kh_user_data_start 所在页, kh_user_data_end) 逐页试，只要有
+ * 一页 range_ok 就放行；.userdata 只有 prompt + cmdline，段尾之后同一页
+ * 紧接 .bss（supervisor-only），于是"按页成立"等于把内核 .bss 一起授权。
+ * 现在要求 [ptr, ptr+len) 完整落在段内（起止都未对齐，按字节算）。 */
+static int in_segment(char *seg_start, char *seg_end, unsigned int ptr, unsigned int len)
 {
-    unsigned int s = (unsigned int)(unsigned long)kh_user_data_start & ~0xFFFu;
-    unsigned int e = (unsigned int)(unsigned long)kh_user_data_end;
-    for (unsigned int p = s; p < e; p += 0x1000u) {
-        if (range_ok(p, ptr, len)) return 1;
-    }
-    return 0;
+    unsigned int s = (unsigned int)(unsigned long)seg_start;
+    unsigned int e = (unsigned int)(unsigned long)seg_end;
+    if (e <= s) return 0;                       /* 空段（例如 .usertext 未生成） */
+    if (ptr < s) return 0;
+    return (ptr - s) + len <= (e - s);          /* ptr >= s，不会下溢 */
 }
 
 int syscall_valid_user_range(unsigned int ptr, unsigned int len)
@@ -260,12 +289,13 @@ int syscall_valid_user_range(unsigned int ptr, unsigned int len)
      * mapping (e.g. straight into the kernel stack page). */
     if ((ptr & 0xFFFu) + len > 0x1000u) return 0;
 
-    return range_ok(USER_CODE_PAGE,    ptr, len)
-        || range_ok(USER_DATA_PAGE,    ptr, len)
-        || range_ok(USER_DATA_PAGE2,   ptr, len)
-        || range_ok(USER_STACK_BASE,   ptr, len)
-        || range_ok(PROC_PRIVATE_VADDR, ptr, len)
-        || user_data_ok(ptr, len);          /* Build 013 boot fix */
+    /* 安全修复 S1/S2：用户代码段与用户数据段改为按链接器符号判定，
+     * 不再用 0x10000 / 0x11000 / 0x12000 这些硬编码页号。 */
+    return in_segment(kh_user_text_start, kh_user_text_end, ptr, len)
+        || in_segment(kh_user_data_start, kh_user_data_end, ptr, len)
+        || range_ok(USER_STACK_BASE,      ptr, len)
+        || range_ok(USER_STACK_TOP - 0x1000u, ptr, len)   /* 用户栈第二页 */
+        || range_ok(PROC_PRIVATE_VADDR,   ptr, len);
 }
 
 unsigned int syscall_dispatch(unsigned int num, unsigned int a,
@@ -343,10 +373,13 @@ void syscall_launch_process(int idx)
     /* Load this process's page directory -> its private page mapping. */
     process_switch(idx);
 
-    /* Dedicated user stack virtual address (mapped user in every process). */
-    unsigned int user_stack_top = 0x94000;
+    /* Dedicated user stack (every process maps this page for ring3).
+     * 保持原有语义：ESP 从 0x94000 起向下长，用 0x93000 那一页。 */
+    unsigned int user_stack_top = USER_STACK_BASE + 0x1000u;
 
-    switch_to_user((unsigned int)(unsigned long)user_program, user_stack_top);
+    /* IF=1：PIC 在 kernel.c 里已重映射、中断已开，与 build_initial_frame
+     * 的 0x202 保持一致，ring3 任务可被时钟抢占。 */
+    switch_to_user((unsigned int)(unsigned long)user_program, user_stack_top, 0x202u);
 }
 
 void syscall_launch_user(void)
