@@ -1,4 +1,6 @@
-# nightglean 设计愿景
+# 夔衡 Kuiheng 设计愿景
+
+nightglean 出品 · *a nightglean kernel · 长夜拾星*
 
 > 2026，重新定义操作系统。
 

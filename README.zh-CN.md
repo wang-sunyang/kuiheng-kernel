@@ -1,6 +1,8 @@
-# nightglean-kernel
+# kuiheng-kernel
 
-> **2026 — nightglean 重新定义了操作系统。**
+> **2026 — 重新定义操作系统。**
+
+**nightglean** 出品 **夔衡 Kuiheng** —— *a nightglean kernel · 长夜拾星*
 
 从一个汇编字符开始构建的新一代操作系统内核。
 
@@ -42,7 +44,7 @@ make run
 预期输出：
 
 ```
-NGFS (nightglean File System) on 64KB RAM disk:
+NGFS (Kuiheng File System) on 64KB RAM disk:
   formatted: 128 blocks x 512B, free = 126 blocks
   create README.TXT -> inode 0
   create KERNEL.LOG -> inode 1
@@ -57,9 +59,9 @@ CR0 = 0x00000011  (PG=1, PE=1) | NGFS + PMM + Heap OK
 SHELL=proc0  BG=proc1  bg_counter=836  sw=144/144
 USER SHELL (ring3, preemptive with bg process) - type help
 
-nightglean> write HELLO.TXT ngfs file i/o rocks
+kuiheng> write HELLO.TXT ngfs file i/o rocks
 Wrote 19 bytes to HELLO.TXT
-nightglean> cat HELLO.TXT
+kuiheng> cat HELLO.TXT
 ngfs file i/o rocks
 nightglean>
   [A] counter: 96       << running
@@ -146,7 +148,7 @@ kernel_entry.asm (32 位) -> kernel.c
 ## 仓库结构
 
 ```
-nightglean-kernel/
+kuiheng-kernel/
 ├── src/
 │   ├── boot.asm           # 第一阶段引导程序
 │   ├── kernel_entry.asm   # 32 位内核入口

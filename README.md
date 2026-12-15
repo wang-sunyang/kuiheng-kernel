@@ -1,6 +1,8 @@
-# nightglean-kernel
+# kuiheng-kernel
 
-> **2026 — nightglean redefines the operating system.**
+> **2026 — redefining the OS.**
+
+**nightglean** presents **夔衡 Kuiheng** — *a nightglean kernel · 长夜拾星*
 
 🌐 **Language**: **English** | [简体中文](README.zh-CN.md)
 
@@ -9,6 +11,16 @@ A next-generation OS kernel, built from the very first line of assembly.
 [![Build 012](docs/build-012-screenshot.png)](docs/build-012-screenshot.png)
 
 *Build 012 running in QEMU — the ring-3 shell now performs real NGFS file I/O: `write HELLO.TXT` and `cat HELLO.TXT` round-trip data through the filesystem.*
+
+## Naming
+
+Three layers, never mixed:
+
+| Layer | Name | Used in |
+|-------|------|---------|
+| Vendor | `nightglean` / 长夜拾星 | GitHub org, `presents` line, kernel signature |
+| Product | `夔衡` / `Kuiheng` | kernel name, repo name, product line |
+| Signature | `a nightglean kernel · 长夜拾星` | boot banner credit line |
 
 ## Status
 
@@ -42,7 +54,7 @@ make run
 Expected output:
 
 ```
-NGFS (nightglean File System) on 64KB RAM disk:
+NGFS (Kuiheng File System) on 64KB RAM disk:
   formatted: 128 blocks x 512B, free = 126 blocks
   create README.TXT -> inode 0
   create KERNEL.LOG -> inode 1
@@ -57,9 +69,9 @@ CR0 = 0x00000011  (PG=1, PE=1) | NGFS + PMM + Heap OK
 SHELL=proc0  BG=proc1  bg_counter=836  sw=144/144
 USER SHELL (ring3, preemptive with bg process) - type help
 
-nightglean> write HELLO.TXT ngfs file i/o rocks
+kuiheng> write HELLO.TXT ngfs file i/o rocks
 Wrote 19 bytes to HELLO.TXT
-nightglean> cat HELLO.TXT
+kuiheng> cat HELLO.TXT
 ngfs file i/o rocks
 nightglean>
   [A] counter: 96       << running
@@ -148,7 +160,7 @@ kernel_entry.asm (32-bit) -> kernel.c
 ## Repository Layout
 
 ```
-nightglean-kernel/
+kuiheng-kernel/
 ├── src/
 │   ├── boot.asm           # Stage-1 bootloader
 │   ├── kernel_entry.asm   # 32-bit kernel entry
