@@ -61,6 +61,7 @@ kuiheng
 - [x] 用户程序崩溃隔离——ring3 进程故障被回收，内核继续运行
 - [x] 进程自动重生——被杀的用户进程被安全重置并重新调度（自愈）
 - [x] 可观测性——`ps` 进程表、`uptime` 运行时长、`stats` 系统调用审计计数
+- [x] 引导页节奏——发布版 `presents` 后 350ms 呼吸停顿，`FAST_BOOT` 可跳过
 - [x] 可编程引导页——release 启动页在 VGA mode 13h 下按字形记录绘制
 - [x] 文本模式中文兜底——夔衡 16×16 双格字形烧进 VGA 字库
 - [x] UEFI 引导——PE32+ EFI 应用 `BOOTX64.EFI` + GOP 帧缓冲输出，纯 UEFI 固件不需要 CSM（Build 13）
@@ -151,21 +152,41 @@ kuiheng
 kuiheng>
 ```
 
-发布版引导页（`make BANNER=release`），六行，UTF-8 原文同时送到 COM1 串口：
+发布版引导页（`make BANNER=release`），六行，UTF-8 原文同时送到 COM1 串口。
+**`presents` 与产品行之间是 350ms 的停顿——不是空行，是呼吸。** 空行给眼睛，
+延时给时间：它让"长夜拾星"真的有了夜的长度，让夔鼓响之前先落一拍安静。
 
 ```
 nightglean presents
-
+        ← 这里停 350ms（KH_BANNER_DELAY_MS），不是空行
 夔衡 Kuiheng 0.1.0
 a nightglean kernel · 长夜拾星
 夔鼓一响，雷霆有律。
 2026 — redefining the OS.
 ```
 
+> **节奏说明（Build 016）**：这段呼吸是 [`src/version.h`](src/version.h) 里的
+> `KH_BANNER_DELAY_MS = 350` —— 和版本号同级的唯一可审计配置。**只在发布版**：
+> 开发版没有 `presents` 这一拍，`make BANNER=release FAST_BOOT=1` 可手动跳过
+> 供 CI/调试。200–500ms 是仪式，超过 1s 就成卡顿。延时用 PIT channel 2
+> 单次模式忙等——不依赖调度器、定时器中断或键盘，中断就绪前就能工作。
+> 截图截不出延时，但每个开机的人都能感觉到。
+
 > **字体说明**：VGA 文本模式（80×25 / CP437）没有「夔」的字形，所以产品行
 > 默认走 ASCII 兜底 `Kuiheng (夔衡) 0.1.0` —— ASCII 在前，字形缺失时依然读得通。
 > 需要纯 ASCII 就用 `STRICT_ASCII=1` 编译，得到 `Kuiheng 0.1.0`；
 > 或者直接看串口（`make run` 默认 `-serial stdio`），那里是逐字正确的 UTF-8。
+
+### 引导页验收标准
+
+| 构建 | presents 拍 | 串口预期时序 |
+|------|------------|-------------|
+| `make`（开发版）| 无 `presents` 行 | 单行开发文案，无停顿 |
+| `make BANNER=release` | 有 | `presents` → 产品行 ≈ 350ms |
+| `make BANNER=release FAST_BOOT=1` | 有 | `presents` → 产品行 < 5ms |
+
+带时间戳验证：
+`stdbuf -oL qemu-system-x86_64 ... -serial stdio | while read l; do echo "$(date +%s%3N) $l"; done`
 
 ## 架构
 
@@ -346,6 +367,7 @@ kuiheng-kernel/
 | 013 | 2026-12-15 | 系统调用参数安全、启动崩溃修复、PS/2 set-1 键位表纠正、`uname -s` 下标修复、VGA mode 13h 引导页、GETPID、shift/caps 层、64 位后台计数、16×16 中文兜底——经 PR #1 合入 `master`；随后补 UEFI 引导——PE32+ EFI 应用 + GOP 帧缓冲输出 + UEFI 内存表翻 E820 + 64→32 位垫片，纯 UEFI 固件无需 CSM，同一份 `kernel.bin` 两条引导路径并存 |
 | 014 | 2026-12-15 | 进程自愈重生——可重入的 `process_reset`、在下一 tick 安全延迟重生、`rs=` 计数；`killbg` 演示从"永久死亡"变为"故障→隔离→重生→恢复调度" |
 | 015 | 2026-12-15 | 可观测性——`ps` 进程表、`uptime`（PIT tick）、`SYS_PS/UPTIME/STATS`、每系统调用审计计数 |
+| 016 | 2026-12-16 | 引导页节奏——发布版 `presents` 后 350ms 呼吸（PIT ch2 忙等、单一真源 `KH_BANNER_DELAY_MS`、`FAST_BOOT` 跳过）|
 
 ## 愿景
 

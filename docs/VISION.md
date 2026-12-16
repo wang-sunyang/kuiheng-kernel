@@ -36,6 +36,7 @@ nightglean 出品 · *a nightglean kernel · 长夜拾星*
 - [x] Build 013：系统调用参数安全 + 用户程序崩溃隔离（非法 syscall 不拖垮内核）
 - [x] Build 014：进程自愈重生（可重入 process_reset + 延迟安全重生 + rs= 计数）
 - [x] Build 015：系统可观测性（ps 进程表 + uptime + syscall 审计统计）
+- [x] Build 016：引导页节奏（发布版 presents 后 350ms 呼吸，FAST_BOOT 跳过）
 
 ## 命名分层
 

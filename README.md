@@ -63,6 +63,7 @@ The two can never drift apart: `kuiheng-kernel` minus the `-kernel` suffix is ex
 - [x] User-fault isolation — a faulting ring3 process is reaped, the kernel keeps running
 - [x] Process auto-respawn — a killed user process is safely reset and rescheduled (self-healing)
 - [x] Observability — `ps` process table, `uptime`, and per-syscall audit counters (`stats`)
+- [x] Boot banner cadence — release-only 350 ms pause after `presents`, `FAST_BOOT` skips it
 - [x] Programmable banner — release boot screen drawn in VGA mode 13h from glyph records
 - [x] Text-mode CJK fallback — 夔衡 16×16 double-cell glyphs burned into the VGA font
 - [x] UEFI boot — PE32+ EFI application `BOOTX64.EFI` with GOP framebuffer output, runs on UEFI-only firmware without CSM (Build 13)
@@ -155,22 +156,44 @@ kuiheng>
 ```
 
 Release banner (`make BANNER=release`), six lines, with the UTF-8 copy also sent
-to COM1:
+to COM1. **Between `presents` and the product line there is a 350 ms pause —
+not a blank line, a breath.** A blank line is space; the delay is time. It gives
+长夜拾星 the length of a night, and lets one beat of silence fall before 夔鼓:
 
 ```
 nightglean presents
-
+        ← 350 ms of silence here (KH_BANNER_DELAY_MS), not a blank line
 夔衡 Kuiheng 0.1.0
 a nightglean kernel · 长夜拾星
 夔鼓一响，雷霆有律。
 2026 — redefining the OS.
 ```
 
+> **Timing note (Build 016).** The pause is `KH_BANNER_DELAY_MS = 350` in
+> [`src/version.h`](src/version.h) — the single auditable source, same as the
+> version number. Release-only: the dev banner has no `presents` beat, and
+> `make BANNER=release FAST_BOOT=1` skips the pause for CI/debugging. A 200–500 ms
+> pause reads as ceremony; beyond 1 s it reads as a hang. The delay uses PIT
+> channel 2 one-shot busy-wait — no scheduler, no timer IRQ, no keyboard — so it
+> works before interrupts are up. A screenshot cannot capture a pause, but every
+> person booting the machine can feel it.
+
 > **Font note.** VGA text mode (80×25 / CP437) has no glyph for `夔`, so the
 > product line falls back to `Kuiheng (夔衡) 0.1.0` — ASCII first, readable even
 > when the CJK glyphs are missing. Build with `STRICT_ASCII=1` for plain
 > `Kuiheng 0.1.0`, or read the serial console (`-serial stdio`, the default in
 > `make run`) for the exact UTF-8 bytes.
+
+### Boot-banner acceptance
+
+| Build | presents beat | Expected serial timing |
+|-------|---------------|------------------------|
+| `make` (dev) | no `presents` line | single dev line, no pause |
+| `make BANNER=release` | yes | `presents` → product line ≈ 350 ms |
+| `make BANNER=release FAST_BOOT=1` | yes | `presents` → product line < 5 ms |
+
+Verify with timestamps:
+`stdbuf -oL qemu-system-x86_64 ... -serial stdio | while read l; do echo "$(date +%s%3N) $l"; done`
 
 ## Architecture
 
@@ -371,6 +394,7 @@ kuiheng-kernel/
 | 013 | 2026-12-15 | Syscall argument safety, boot crash fix, PS/2 set-1 keymap, `uname -s` index fix, VGA mode 13h banner, GETPID, shift/caps layers, 64-bit background counter, 16×16 CJK fallback — merged into `master` via PR #1; then UEFI boot — PE32+ EFI application with GOP framebuffer output, UEFI memory map translated to E820, 64->32-bit shim, UEFI-only firmware boots without CSM, same `kernel.bin` serves both paths |
 | 014 | 2026-12-15 | Process auto-respawn — reentrant `process_reset`, deferred safe respawn on the next timer tick, `rs=` counter; `killbg` demo now faults → isolates → revives → reschedules |
 | 015 | 2026-12-15 | Observability — `ps` process table, `uptime` (PIT ticks), `SYS_PS/SYS_UPTIME/SYS_STATS`, per-syscall audit counters |
+| 016 | 2026-12-16 | Boot banner cadence — release-only 350 ms breath after `presents` (PIT ch2 busy-wait, single-source `KH_BANNER_DELAY_MS`, `FAST_BOOT` skip) |
 
 ## Vision
 

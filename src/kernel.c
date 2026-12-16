@@ -408,6 +408,43 @@ static void serial_puts(const char *s)
 }
 static void serial_putln(const char *s) { serial_puts(s); serial_puts("\r\n"); }
 
+/* ============================================================
+ *  Build 016: 片头呼吸延时
+ *
+ *  PIT channel 2 模式 0 (one-shot) 忙等。刻意不依赖调度器、中断或
+ *  键盘 —— 引导页阶段 timer_irq 还没接管，这里必须自给自足。
+ *  语义与 gfx.c 的 hold_ms() 不同：那个是"展示 3 秒，按键跳过"，
+ *  这个是"一拍静默"，不可跳过，短而确定。
+ * ============================================================ */
+static inline void pit_outb(unsigned short port, unsigned char v)
+{
+    __asm__ volatile ("outb %0, %1" :: "a"(v), "d"(port));
+}
+static inline unsigned char pit_inb(unsigned short port)
+{
+    unsigned char v;
+    __asm__ volatile ("inb %1, %0" : "=a"(v) : "d"(port));
+    return v;
+}
+
+#if KH_BANNER_RELEASE && !(defined(KH_FAST_BOOT) && KH_FAST_BOOT)
+static void kh_delay_ms(unsigned int ms)
+{
+    while (ms > 0) {
+        unsigned int chunk = ms > 50 ? 50 : ms;
+        unsigned int div = (1193182u / 1000u) * chunk;
+        unsigned char lo = pit_inb(0x61);
+        pit_outb(0x61, (unsigned char)((lo & 0xFC) | 0x01));  /* gate on, spkr off */
+        pit_outb(0x43, 0xB0);                                  /* ch2, mode 0, lo/hi */
+        pit_outb(0x42, (unsigned char)(div & 0xFF));
+        pit_outb(0x42, (unsigned char)((div >> 8) & 0xFF));
+        while (!(pit_inb(0x61) & 0x20)) { }                   /* wait for terminal count */
+        pit_outb(0x61, (unsigned char)(lo & 0xFC));            /* gate off */
+        ms -= chunk;
+    }
+}
+#endif
+
 /* 打印引导页，返回下一块内容可用的行号。 */
 static int kh_banner(void)
 {
@@ -432,7 +469,12 @@ static int kh_banner(void)
     }
 
     serial_putln("nightglean presents");
-    serial_putln("");
+    /* Build 016: 这一拍是时间留白，不是空间留白 —— 用延时替代空行。
+     * "presents" 落下后停 KH_BANNER_DELAY_MS，幕布才拉开。FAST_BOOT
+     * （开发版默认）下整段编译掉，调试不等半秒。 */
+#if !(defined(KH_FAST_BOOT) && KH_FAST_BOOT)
+    kh_delay_ms(KH_BANNER_DELAY_MS);
+#endif
     /* 串口用完整 UTF-8 产品行（不兜底） */
     serial_putln("夔衡 Kuiheng " KH_VERSION);
     serial_putln(KH_SIGNATURE_CJK);

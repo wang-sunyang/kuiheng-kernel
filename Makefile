@@ -8,6 +8,8 @@
 #
 #  VGA 文本模式没有「夔」字形，产品行默认 ASCII 兜底 "Kuiheng (夔衡) 0.1.0"；
 #  想要纯 ASCII 用 STRICT_ASCII=1 -> "Kuiheng 0.1.0"。
+#  发布版在 "nightglean presents" 后有 KH_BANNER_DELAY_MS (350ms) 的呼吸留白；
+#  开发版强制跳过，也可 make BANNER=release FAST_BOOT=1 手动跳过。
 #  完整 UTF-8 引导页同时输出到 COM1，`make run` 里就能看到。
 # ============================================================
 
@@ -41,11 +43,21 @@ IMG        := $(BUILD)/kuiheng.img
 # --- 引导页开关（默认开发版） ---
 BANNER       ?= dev
 STRICT_ASCII ?= 0
+# 片头呼吸延时：只在发布版生效；开发版强制 FAST_BOOT=1（调试不等半秒）
+FAST_BOOT    ?= 0
 
 ifeq ($(BANNER),release)
 BANNER_DEF := -DKH_BANNER_RELEASE=1
+# 发布版：FAST_BOOT=0 时保留 presents 后的那一拍静默
+ifeq ($(FAST_BOOT),1)
+FASTBOOT_DEF := -DKH_FAST_BOOT=1
+else
+FASTBOOT_DEF := -DKH_FAST_BOOT=0
+endif
 else
 BANNER_DEF := -DKH_BANNER_RELEASE=0
+# 开发版永远跳过延时
+FASTBOOT_DEF := -DKH_FAST_BOOT=1
 endif
 
 ifeq ($(STRICT_ASCII),1)
@@ -55,7 +67,7 @@ ASCII_DEF := -DKH_STRICT_ASCII=0
 endif
 
 CFLAGS := -m32 -ffreestanding -fno-builtin -fno-stack-protector -fno-pie -fno-pic \
-          -Wall -Wextra -O2 -I src $(BANNER_DEF) $(ASCII_DEF)
+          -Wall -Wextra -O2 -I src $(BANNER_DEF) $(ASCII_DEF) $(FASTBOOT_DEF)
 
 # 修复 E4：-Wall -Wextra 已在上一行常开；-Werror 单独做开关而不是直接钉死：
 # 内核代码目前对「新警告」尚未完全免疫，不同 gcc 小版本的 -Wextra 警告集合会漂，

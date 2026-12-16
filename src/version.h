@@ -40,6 +40,12 @@
 #define KH_SLOGAN_CJK       "夔鼓一响，雷霆有律。"
 #define KH_TAGLINE          "2026 — redefining the OS."
 
+/* --- 片头节奏（Build 016）---
+ * 发布版在 "nightglean presents" 与产品行之间的那一拍静默。
+ * 空行是空间留白，延时是时间留白 —— 长夜拾星要有夜的长度。
+ * 200-500ms 是"仪式"，超过 1s 就变成"卡住"。单一真源，可审计。 */
+#define KH_BANNER_DELAY_MS   350u
+
 /* --- 交互提示符 --- */
 #define KH_PROMPT           "kuiheng> "
 #define KH_PROMPT_LEN       9            /* sizeof(KH_PROMPT) - 1 */

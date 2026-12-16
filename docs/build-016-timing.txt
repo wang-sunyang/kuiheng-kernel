@@ -1,0 +1,12 @@
+# Build 016 boot-banner timing evidence
+# Captured: QEMU serial console with millisecond timestamps
+# Build: make BANNER=release (FAST_BOOT=0, KH_BANNER_DELAY_MS=350)
+# Expected: presents -> product line = 350 ms (+/- scheduling jitter)
+# The blank line of earlier builds is GONE - this is a time delay, not space.
+#
+[1797414117754] BOOT: BIOS/VGA text mode
+[1797414120760] nightglean presents
+[1797414121110] 夔衡 Kuiheng 0.1.0
+[1797414121111] a nightglean kernel · 长夜拾星
+[1797414121112] 夔鼓一响，雷霆有律。
+[1797414121113] 2026 — redefining the OS.
