@@ -25,9 +25,9 @@ kuiheng
 
 厂牌名不会作为产品名出现 —— 不在 `uname` 里，不在 repo 名里，也不在引导页的产品行上。
 
-[![Build 015](docs/build-015-screenshot.png)](docs/build-015-screenshot.png)
+[![Build 017](docs/build-017-screenshot.png)](docs/build-017-screenshot.png)
 
-*Build 015 在 QEMU 中运行——可观测性命令：`ps` 列出进程表、`uptime` 显示运行时长、`stats` 显示每个系统调用的审计计数。*
+*Build 017 在 QEMU 中运行——进程间通信：shell 发 `say hello from shell via IPC`，后台进程接收并打印。*
 
 
 ### 仓库名与 sysname
@@ -62,6 +62,7 @@ kuiheng
 - [x] 进程自动重生——被杀的用户进程被安全重置并重新调度（自愈）
 - [x] 可观测性——`ps` 进程表、`uptime` 运行时长、`stats` 系统调用审计计数
 - [x] 引导页节奏——发布版 `presents` 后 350ms 呼吸停顿，`FAST_BOOT` 可跳过
+- [x] 进程间通信——单槽 IPC 邮箱、`SYS_SEND`/`SYS_RECV`、`say` 命令
 - [x] 可编程引导页——release 启动页在 VGA mode 13h 下按字形记录绘制
 - [x] 文本模式中文兜底——夔衡 16×16 双格字形烧进 VGA 字库
 - [x] UEFI 引导——PE32+ EFI 应用 `BOOTX64.EFI` + GOP 帧缓冲输出，纯 UEFI 固件不需要 CSM（Build 13）
@@ -290,6 +291,13 @@ kernel_entry.asm (32 位) -> kernel.c
   │    respawns、最近故障 vec/eip）→ ps 进程表。
   │  - uptime = timer_ticks / 100（PIT 100Hz）。
   │  - 新 syscall 全是内核只读，不解引用任何用户缓冲区。
+  │
+  │  Build 017 IPC：
+  │  - 内核持有单槽邮箱（64 字节）。SYS_SEND 校验用户指针、拷入、置 valid；
+  │    SYS_RECV 拷出到校验过的用户缓冲、清 valid（读一次即消费）。
+  │  - `say <text>`（命令解释器）投递到槽；后台进程每个时间片轮询 SYS_RECV，
+  │    收到就 SYS_PRINT —— 两个 ring3 进程通过内核协作。
+  │  - 有意保持最小：无队列、无阻塞、无同步、掉电即失。
 ```
 
 ## 仓库结构
@@ -368,12 +376,19 @@ kuiheng-kernel/
 | 014 | 2026-12-15 | 进程自愈重生——可重入的 `process_reset`、在下一 tick 安全延迟重生、`rs=` 计数；`killbg` 演示从"永久死亡"变为"故障→隔离→重生→恢复调度" |
 | 015 | 2026-12-15 | 可观测性——`ps` 进程表、`uptime`（PIT tick）、`SYS_PS/UPTIME/STATS`、每系统调用审计计数 |
 | 016 | 2026-12-16 | 引导页节奏——发布版 `presents` 后 350ms 呼吸（PIT ch2 忙等、单一真源 `KH_BANNER_DELAY_MS`、`FAST_BOOT` 跳过）|
+| 017 | 2026-12-16 | 进程间通信——内核单槽 IPC 邮箱、`SYS_SEND`/`SYS_RECV`、`say` 命令，后台进程接收并打印 |
 
 ### Build 契约
 
 按 [BUILD_POLICY.md](BUILD_POLICY.md)，每个公开 Build 带三行契约：**主题 / 验收 / 已知限制**。
 014 之前的 Build 早于该政策，只在上表简记。从 014 起完整契约如下；
 `tools/ci/check-build-contract.sh` 会校验这三行。
+
+#### Build 017 — 进程间通信
+- **主题**：两个 ring3 进程通过内核单消息槽交换文本——shell 用 `say` 发，后台进程收并打印。
+- **验收**：`make` → shell 输入 `say hello from shell via IPC` → 见 `[IPC] posted:` 回显、后台进程打印同一消息；`sw=` 均衡、`rs=` 稳定。
+- **已知限制**：单消息槽、无队列、无阻塞/同步、掉电丢失；消息上限 64 字节。
+- **不包含**：共享内存 IPC、信号量、跨进程同步原语。
 
 #### Build 016 — 引导页节奏
 - **主题**：发布版在 `nightglean presents` 后停一拍（350ms）再出产品名——时间留白，不是空行。

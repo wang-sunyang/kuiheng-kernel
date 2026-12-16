@@ -166,7 +166,28 @@ user_program:
     ; 32 位也不够（实测约 42 秒一圈），所以按 64 位累加。
     add dword [0x60004], 1
     adc dword [0x60008], 0
-    jmp .loop                       ; never exits; timer does the switching
+
+    ; Build 017: poll the IPC mailbox.  SYS_RECV(buf, max) -> EAX = byte count.
+    ; On a message, SYS_PRINT it (the shell sees the background process talk).
+    mov eax, 13                     ; SYS_RECV
+    mov ebx, ipc_buf                ; user buffer (.userdata, U/S=1 RW)
+    mov ecx, 64                     ; maxlen
+    int 0x80
+    test eax, eax
+    jz .loop                        ; no message -> keep counting
+
+    mov ecx, eax                    ; ECX = received length
+    ; Prefix a newline so the background process's reply occupies its own
+    ; line instead of trailing the shell's prompt.
+    push ecx
+    mov eax, 4                      ; SYS_PUTC '\n'
+    mov ebx, 10
+    int 0x80
+    pop ecx
+    mov eax, 0                      ; SYS_PRINT
+    mov ebx, ipc_buf
+    int 0x80
+    jmp .loop
 
 ; --- Build 013 boot fix: 单独 .userdata 段 ---
 ; 这一段的页由 process.c / syscall.c 按链接器符号 kh_user_data_start/end
@@ -178,3 +199,5 @@ align 16
 prompt:      db "kuiheng> ", 0          ; 产品名（不是厂牌）
 prompt_len:  equ 9                      ; sizeof("kuiheng> ")-1
 cmdline:     times 64 db 0
+; Build 017: IPC receive buffer — must be in .userdata (U/S=1 RW), not .bss.
+ipc_buf:     times 65 db 0

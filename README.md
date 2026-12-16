@@ -27,9 +27,9 @@ kuiheng
 The vendor name never appears as the product name — not in `uname`, not in the
 repo name, and not on the product line of the boot banner.
 
-[![Build 015](docs/build-015-screenshot.png)](docs/build-015-screenshot.png)
+[![Build 017](docs/build-017-screenshot.png)](docs/build-017-screenshot.png)
 
-*Build 015 running in QEMU — observability commands: `ps` dumps the process table, `uptime` reports runtime, and `stats` shows per-syscall audit counters.*
+*Build 017 running in QEMU — inter-process communication: the shell posts `say hello from shell via IPC`, and the background process receives and prints it.*
 
 
 ### Repo name and sysname
@@ -64,6 +64,7 @@ The two can never drift apart: `kuiheng-kernel` minus the `-kernel` suffix is ex
 - [x] Process auto-respawn — a killed user process is safely reset and rescheduled (self-healing)
 - [x] Observability — `ps` process table, `uptime`, and per-syscall audit counters (`stats`)
 - [x] Boot banner cadence — release-only 350 ms pause after `presents`, `FAST_BOOT` skips it
+- [x] Inter-process communication — single-slot IPC mailbox, `SYS_SEND`/`SYS_RECV`, `say` command
 - [x] Programmable banner — release boot screen drawn in VGA mode 13h from glyph records
 - [x] Text-mode CJK fallback — 夔衡 16×16 double-cell glyphs burned into the VGA font
 - [x] UEFI boot — PE32+ EFI application `BOOTX64.EFI` with GOP framebuffer output, runs on UEFI-only firmware without CSM (Build 13)
@@ -317,6 +318,15 @@ kernel_entry.asm (32-bit) -> kernel.c
   │    is_current, switches, respawns, last fault vec/eip) -> `ps` table.
   │  - `uptime` = timer_ticks / 100 (PIT runs at 100Hz).
   │  - All new syscalls are kernel read-only; no user buffer is dereferenced.
+  │
+  │  Build 017 IPC:
+  │  - One kernel-owned single-slot mailbox (64 bytes). SYS_SEND validates the
+  │    user pointer, copies in, sets valid. SYS_RECV copies out to a validated
+  │    user buffer and clears valid (consume-once).
+  │  - `say <text>` (command interpreter) posts to the slot; the background
+  │    process polls SYS_RECV each slice and SYS_PRINTs any message — the two
+  │    ring3 processes now cooperate through the kernel.
+  │  - Deliberately minimal: no queue, no blocking, no sync, lost on reboot.
 ```
 
 ## Repository Layout
@@ -395,6 +405,7 @@ kuiheng-kernel/
 | 014 | 2026-12-15 | Process auto-respawn — reentrant `process_reset`, deferred safe respawn on the next timer tick, `rs=` counter; `killbg` demo now faults → isolates → revives → reschedules |
 | 015 | 2026-12-15 | Observability — `ps` process table, `uptime` (PIT ticks), `SYS_PS/SYS_UPTIME/SYS_STATS`, per-syscall audit counters |
 | 016 | 2026-12-16 | Boot banner cadence — release-only 350 ms breath after `presents` (PIT ch2 busy-wait, single-source `KH_BANNER_DELAY_MS`, `FAST_BOOT` skip) |
+| 017 | 2026-12-16 | Inter-process communication — single-slot kernel IPC mailbox, `SYS_SEND`/`SYS_RECV`, `say` command, background process receives and prints |
 
 ### Build Contracts
 
@@ -402,6 +413,12 @@ Per [BUILD_POLICY.md](BUILD_POLICY.md), every public Build carries a three-line
 contract: **theme / verification / known limits**. Builds before 014 predate
 this policy and are recorded in the table above only. From 014 on, the full
 contract is below; `tools/ci/check-build-contract.sh` verifies the three lines.
+
+#### Build 017 — 进程间通信 / Inter-process communication
+- **主题**：两个 ring3 进程通过内核单消息槽交换文本——shell 用 `say` 发，后台进程收并打印。
+- **验收**：`make` → shell 输入 `say hello from shell via IPC` → 见 `[IPC] posted:` 回显、后台进程打印同一消息；`sw=` 均衡、`rs=` 稳定。
+- **已知限制**：单消息槽、无队列、无阻塞/同步、掉电丢失；消息上限 64 字节。
+- **不包含**：共享内存 IPC、信号量、跨进程同步原语。
 
 #### Build 016 — 引导页节奏 / Boot banner cadence
 - **主题**：发布版在 `nightglean presents` 后停一拍（350ms）再出产品名——时间留白，不是空行。

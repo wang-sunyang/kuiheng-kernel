@@ -600,8 +600,8 @@ void kernel_main(void)
 
     /* Boot-time demo: pre-feed commands so the shell shows real commands
      * executing even without physical keyboard input. */
-    /* Build 015: 演示可观测性命令 ps / uptime / stats。 */
-    keyboard_inject("ps\nuptime\nstats\n");
+    /* Build 017: 演示 IPC —— shell 发消息，后台进程接收并打印。 */
+    keyboard_inject("say hello from shell via IPC\n");
 
     /* R6: 调度状态行单独占一行，终端窗口从它下面开始 ——
      * 原来状态行写死在 16 行、而终端窗口横跨 16 行，100Hz 的刷新会把

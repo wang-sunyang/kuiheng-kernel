@@ -24,12 +24,52 @@ void syscall_set_putc(putc_fn fn)  { kputc = fn; }
 #define SYSCALL_AUDIT_SLOTS 16
 static unsigned int syscall_counts[SYSCALL_AUDIT_SLOTS];
 
+/* ============================================================
+ *  Build 017: one-slot IPC mailbox.
+ *  A single kernel-owned text slot, ring3 -> ring3.  Deliberately
+ *  minimal: one message at a time, no queue, no blocking, no sync.
+ *  SEND validates the user buffer before copying; RECV copies out
+ *  and clears the slot atomically enough for our cooperative demo.
+ * ============================================================ */
+#define IPC_MSG_MAX 64
+struct ipc_slot {
+    unsigned int from_pid;
+    unsigned int len;
+    char data[IPC_MSG_MAX + 1];          /* +1 for NUL terminator */
+    int valid;
+};
+static struct ipc_slot ipc_mailbox = { 0, 0, {0}, 0 };
+
 static void print_uint(unsigned int v)
 {
     char b[12]; int n = 0;
     if (!v) b[n++] = '0';
     while (v) { b[n++] = '0' + (v % 10); v /= 10; }
     while (n) kprint(&b[--n], 1);
+}
+
+/* Build 017: post a message into the single IPC slot.  `src` may be a user
+ * pointer (validated) or a kernel buffer (from the command interpreter). */
+static int ipc_send(unsigned int from_pid, const char *src, unsigned int len)
+{
+    if (!src || len == 0 || len > IPC_MSG_MAX) return -1;
+    for (unsigned int i = 0; i < len; i++) ipc_mailbox.data[i] = src[i];
+    ipc_mailbox.len = len;
+    ipc_mailbox.from_pid = from_pid;
+    ipc_mailbox.data[len] = 0;             /* NUL terminator (buffer is MAX+1 safe) */
+    ipc_mailbox.valid = 1;
+    return (int)len;
+}
+
+/* Build 017: drain the slot into a user buffer. Returns byte count (0=none). */
+static int ipc_recv(char *dst, unsigned int maxlen)
+{
+    if (!ipc_mailbox.valid) return 0;
+    unsigned int n = ipc_mailbox.len;
+    if (n > maxlen) n = maxlen;
+    for (unsigned int i = 0; i < n; i++) dst[i] = ipc_mailbox.data[i];
+    ipc_mailbox.valid = 0;                 /* consume */
+    return (int)n;
 }
 
 /* `ps`: dump the process table through kprint. */
@@ -56,7 +96,7 @@ static void cmd_stats(void)
 {
     static const char names[SYSCALL_AUDIT_SLOTS][10] = {
         "PRINT", "GETPID", "EXIT", "GETC", "PUTC", "EXEC",
-        "LS", "CAT", "WRITE", "PS", "UPTIME", "STATS"
+        "LS", "CAT", "WRITE", "PS", "UPTIME", "STATS", "SEND", "RECV"
     };
     static const char title[] = "\nSYSCALL AUDIT (calls since boot)\n";
     kprint(title, sizeof(title) - 1);
@@ -232,7 +272,7 @@ static unsigned int sys_exec(const char *cmd, unsigned int len)
     if (str_eq(cmd, "ver", len)) {
         static const char s[] =
             "\n" KH_PRODUCT_CJK " " KH_PRODUCT_ASCII " " KH_VERSION
-            " - Build 015 - ring3 shell + NGFS + respawn + observability\n";
+            " - Build 017 - ring3 shell + NGFS + respawn + audit + IPC\n";
         kprint(s, sizeof(s) - 1);
         return 1;
     }
@@ -244,6 +284,19 @@ static unsigned int sys_exec(const char *cmd, unsigned int len)
     /* Build 015: observability commands. */
     if (str_eq(cmd, "ps", len)) { cmd_ps(); return 1; }
     if (str_eq(cmd, "stats", len)) { cmd_stats(); return 1; }
+    /* Build 017: `say <text>` posts a message to the IPC slot.  cmd points at
+     * the shell's validated user line; strip the "say " prefix. */
+    if (len >= 4 && cmd[0]=='s' && cmd[1]=='a' && cmd[2]=='y' && cmd[3]==' ') {
+        int r = ipc_send((unsigned int)process_current_pid(), cmd + 4, len - 4);
+        if (r > 0) {
+            kprint("\n[IPC] posted: ", 15);
+            kprint(cmd + 4, len - 4);
+            kprint("\n", 1);
+        } else {
+            kprint("\n[IPC] mailbox full or empty message\n", 37);
+        }
+        return 1;
+    }
     if (str_eq(cmd, "uptime", len)) {
         kprint("\nup ", 4);
         print_uint(timer_ticks / 100u);
@@ -434,6 +487,19 @@ unsigned int syscall_dispatch(unsigned int num, unsigned int a,
     case SYS_STATS:
         cmd_stats();
         return 0;
+
+    case SYS_SEND:
+        /* EBX = user msg ptr, ECX = len.  Validate before kernel reads it. */
+        if (!syscall_valid_user_range(a, b)) return SYS_EFAULT;
+        {
+            int r = ipc_send((unsigned int)process_current_pid(), (const char *)a, b);
+            return (r < 0) ? SYS_EINVAL : (unsigned int)r;
+        }
+
+    case SYS_RECV:
+        /* EBX = user buf, ECX = maxlen.  Validate before kernel writes it. */
+        if (!syscall_valid_user_range(a, b)) return SYS_EFAULT;
+        return (unsigned int)ipc_recv((char *)a, b);
 
     case SYS_EXIT:
         /* The assembly stub handles the actual ring3->ring0 return.
