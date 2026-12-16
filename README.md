@@ -396,6 +396,31 @@ kuiheng-kernel/
 | 015 | 2026-12-15 | Observability — `ps` process table, `uptime` (PIT ticks), `SYS_PS/SYS_UPTIME/SYS_STATS`, per-syscall audit counters |
 | 016 | 2026-12-16 | Boot banner cadence — release-only 350 ms breath after `presents` (PIT ch2 busy-wait, single-source `KH_BANNER_DELAY_MS`, `FAST_BOOT` skip) |
 
+### Build Contracts
+
+Per [BUILD_POLICY.md](BUILD_POLICY.md), every public Build carries a three-line
+contract: **theme / verification / known limits**. Builds before 014 predate
+this policy and are recorded in the table above only. From 014 on, the full
+contract is below; `tools/ci/check-build-contract.sh` verifies the three lines.
+
+#### Build 016 — 引导页节奏 / Boot banner cadence
+- **主题**：发布版在 `nightglean presents` 后停一拍（350ms）再出产品名——时间留白，不是空行。
+- **验收**：`make BANNER=release` → 串口 presents→产品行 ≈350ms；`make BANNER=release FAST_BOOT=1` → <5ms；两遍构建 sha256 一致。
+- **已知限制**：截图无法体现延时；真机未测。
+- **不包含**：调度器重构（留后续主题）。
+
+#### Build 015 — 系统可观测性 / Observability
+- **主题**：内核暴露内部状态——进程表、运行时长、syscall 审计计数。
+- **验收**：`make` → shell 输入 `ps` / `uptime` / `stats`，见进程表、秒数、PRINT/GETC/PUTC/EXEC 计数。
+- **已知限制**：计数仅自开机累计，掉电清零；无历史趋势。
+- **不包含**：进程级 CPU 时间统计。
+
+#### Build 014 — 进程自愈重生 / Process auto-respawn
+- **主题**：ring3 进程崩溃后被隔离、延迟安全重生、恢复调度——系统自愈。
+- **验收**：`make` → shell 输入 `killbg` → 状态行 `rs=1`，后台计数从零重新增长，shell 存活。
+- **已知限制**：重生_RESET 复用同一内核栈槽位；多进程同时崩溃未覆盖。
+- **不包含**：用户态主动退出/回收（无 SYS_EXIT 生命周期）。
+
 ## Vision
 
 See [docs/VISION.md](docs/VISION.md) for the design philosophy and roadmap.

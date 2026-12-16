@@ -369,6 +369,30 @@ kuiheng-kernel/
 | 015 | 2026-12-15 | 可观测性——`ps` 进程表、`uptime`（PIT tick）、`SYS_PS/UPTIME/STATS`、每系统调用审计计数 |
 | 016 | 2026-12-16 | 引导页节奏——发布版 `presents` 后 350ms 呼吸（PIT ch2 忙等、单一真源 `KH_BANNER_DELAY_MS`、`FAST_BOOT` 跳过）|
 
+### Build 契约
+
+按 [BUILD_POLICY.md](BUILD_POLICY.md)，每个公开 Build 带三行契约：**主题 / 验收 / 已知限制**。
+014 之前的 Build 早于该政策，只在上表简记。从 014 起完整契约如下；
+`tools/ci/check-build-contract.sh` 会校验这三行。
+
+#### Build 016 — 引导页节奏
+- **主题**：发布版在 `nightglean presents` 后停一拍（350ms）再出产品名——时间留白，不是空行。
+- **验收**：`make BANNER=release` → 串口 presents→产品行 ≈350ms；`make BANNER=release FAST_BOOT=1` → <5ms；两遍构建 sha256 一致。
+- **已知限制**：截图无法体现延时；真机未测。
+- **不包含**：调度器重构（留后续主题）。
+
+#### Build 015 — 系统可观测性
+- **主题**：内核暴露内部状态——进程表、运行时长、syscall 审计计数。
+- **验收**：`make` → shell 输入 `ps` / `uptime` / `stats`，见进程表、秒数、PRINT/GETC/PUTC/EXEC 计数。
+- **已知限制**：计数仅自开机累计，掉电清零；无历史趋势。
+- **不包含**：进程级 CPU 时间统计。
+
+#### Build 014 — 进程自愈重生
+- **主题**：ring3 进程崩溃后被隔离、延迟安全重生、恢复调度——系统自愈。
+- **验收**：`make` → shell 输入 `killbg` → 状态行 `rs=1`，后台计数从零重新增长，shell 存活。
+- **已知限制**：重生复用同一内核栈槽位；多进程同时崩溃未覆盖。
+- **不包含**：用户态主动退出/回收（无 SYS_EXIT 生命周期）。
+
 ## 愿景
 
 设计哲学与路线图见 [docs/VISION.md](docs/VISION.md)。

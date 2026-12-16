@@ -55,6 +55,12 @@ jobs:
         with:
           fetch-depth: 0
 
+      # Build 准入契约（BUILD_POLICY.md）：检查 changelog 三行、命名层一致、
+      # smoke 验收入口。用 --no-build 是因为可重现性由下面"构建 dev 第1/2遍"
+      # 两步负责，这里不重复构建、也不碰 build/ 状态，避免干扰后续 UEFI 路径。
+      - name: Build 契约校验（文档/命名/smoke）
+        run: ./tools/ci/check-build-contract.sh --no-build
+
       - name: 装工具链 nasm / gcc-12 / QEMU / OVMF / mtools
         run: |
           set -euo pipefail
