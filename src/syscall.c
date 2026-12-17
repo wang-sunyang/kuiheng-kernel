@@ -8,6 +8,8 @@
 #include "process.h"
 #include "keyboard.h"
 #include "fs.h"
+#include "heap.h"
+#include "pmm.h"
 #include "version.h"
 
 /* Print callback provided by the kernel (VGA output). */
@@ -93,6 +95,105 @@ static void cmd_shm(void)
     unsigned int c = *(unsigned int *)(void *)(sp + 4);
     print_uint(c);
     kprint("\n", 1);
+}
+
+/* Forward decls (defined just below) for the IPC self-test. */
+static int ipc_send(unsigned int from_pid, const char *src, unsigned int len);
+static int ipc_recv(char *dst, unsigned int maxlen);
+
+/* ============================================================
+ *  Build 020: integrated self-test.  Exercises every shipped subsystem
+ *  with NO lasting side effects (temp files deleted, IPC consumed, brk
+ *  grown then shrunk).  Prints a PASS/FAIL line per subsystem + a total.
+ * ============================================================ */
+static int st_pass, st_fail;
+static void st_check(const char *name, int ok)
+{
+    kprint("  [", 3);
+    if (ok) { kprint("PASS", 4); st_pass++; }
+    else    { kprint("FAIL", 4); st_fail++; }
+    kprint("] ", 2);
+    unsigned int nl = 0; while (nl < 32 && name[nl]) nl++;
+    kprint(name, nl);
+    kprint("\n", 1);
+}
+
+static void cmd_selftest(void)
+{
+    static const char title[] = "\n=== KUIHENG SELFTEST ===\n";
+    kprint(title, sizeof(title) - 1);
+    st_pass = 0; st_fail = 0;
+
+    /* 1. PMM: free pages available. */
+    st_check("PMM free pages", pmm_free_pages() > 0);
+
+    /* 2. HEAP: kmalloc -> write/read -> kfree. */
+    int heap_ok = 0;
+    void *mem = kmalloc(32);
+    if (mem) {
+        unsigned char *p = (unsigned char *)mem;
+        p[0] = 0x5A; p[31] = 0xA5;
+        heap_ok = (p[0] == 0x5A && p[31] == 0xA5);
+        kfree(mem);
+    }
+    st_check("HEAP alloc/free", heap_ok);
+
+    /* 3. NGFS: create/write/read/compare/delete temp file. */
+    int fs_ok = 0;
+    fs_delete("SELFTEST.TXT");
+    int fd = fs_create("SELFTEST.TXT");
+    if (fd >= 0) {
+        const char msg[] = "kuiheng selftest";
+        int w = fs_write(fd, msg, sizeof(msg) - 1);
+        char buf[32];
+        int r = fs_read(fd, buf, sizeof(buf));
+        fs_ok = (w == (int)(sizeof(msg) - 1) && r == w);
+        for (int i = 0; fs_ok && i < r; i++) if (buf[i] != msg[i]) fs_ok = 0;
+        fs_delete("SELFTEST.TXT");
+        if (fs_lookup("SELFTEST.TXT") >= 0) fs_ok = 0;
+    }
+    st_check("NGFS CRUD", fs_ok);
+
+    /* 4. IPC: send then recv, verify round-trip (consumed, no residue). */
+    int ipc_ok = 0;
+    const char ping[] = "PING";
+    if (ipc_send(1, ping, 4) == 4) {
+        char rb[8];
+        int n = ipc_recv(rb, sizeof(rb));
+        ipc_ok = (n == 4 && rb[0]=='P' && rb[1]=='I' && rb[2]=='N' && rb[3]=='G');
+    }
+    st_check("IPC send/recv", ipc_ok);
+
+    /* 5. BRK: query -> grow by one page -> verify -> shrink back.
+     * NOTE: proc0 already has a page from the boot malloc demo, so assert
+     * the PAGE DELTA (+1), not an absolute page count. */
+    int brk_ok = 0;
+    unsigned int base = process_brk(0, 0);
+    if (base) {
+        struct heap_info before; process_heap_info(0, &before);
+        unsigned int grown = process_brk(0, base + 4096);
+        struct heap_info hi; process_heap_info(0, &hi);
+        brk_ok = (grown == base + 4096 && hi.brk == grown
+                  && hi.pages == before.pages + 1);
+        process_brk(0, base);              /* shrink back, frees the page */
+    }
+    st_check("BRK grow/shrink", brk_ok);
+
+    /* 6. SHM: shared page allocated and both processes alive. */
+    char *sp = process_shm_page();
+    struct proc_info p0, p1;
+    process_info(0, &p0); process_info(1, &p1);
+    st_check("SHM page + 2 procs", sp && p0.alive && p1.alive);
+
+    /* 7. SCHED: both processes have been scheduled. */
+    st_check("SCHED round-robin", p0.switches > 0 && p1.switches > 0);
+
+    kprint("  -------------------------\n", 28);
+    kprint("  RESULT: ", 10);
+    print_uint((unsigned int)st_pass);
+    kprint(" passed, ", 9);
+    print_uint((unsigned int)st_fail);
+    kprint(" failed\n", 8);
 }
 
 /* Build 017: post a message into the single IPC slot.  `src` may be a user
@@ -299,7 +400,7 @@ static unsigned int sys_exec(const char *cmd, unsigned int len)
         static const char s[] =
             "\nCommands: help  uname  ver  whoami  ls  cat <file>\n"
             "          write <file> <text>  echo <text>  killbg (respawn demo)\n"
-            "          ps  uptime  stats  mem  shm  (observability)\n";
+            "          ps  uptime  stats  mem  shm  selftest\n";
         kprint(s, sizeof(s) - 1);
         return 1;
     }
@@ -319,7 +420,7 @@ static unsigned int sys_exec(const char *cmd, unsigned int len)
     if (str_eq(cmd, "ver", len)) {
         static const char s[] =
             "\n" KH_PRODUCT_CJK " " KH_PRODUCT_ASCII " " KH_VERSION
-            " - Build 019 - ring3 shell + NGFS + respawn + audit + IPC + heap + shm\n";
+            " - Build 020 - ring3 shell + NGFS + respawn + audit + IPC + heap + shm + selftest\n";
         kprint(s, sizeof(s) - 1);
         return 1;
     }
@@ -332,6 +433,7 @@ static unsigned int sys_exec(const char *cmd, unsigned int len)
     if (str_eq(cmd, "ps", len)) { cmd_ps(); return 1; }
     if (str_eq(cmd, "mem", len)) { cmd_mem(); return 1; }
     if (str_eq(cmd, "shm", len)) { cmd_shm(); return 1; }
+    if (str_eq(cmd, "selftest", len)) { cmd_selftest(); return 1; }
     if (str_eq(cmd, "stats", len)) { cmd_stats(); return 1; }
     /* Build 017: `say <text>` posts a message to the IPC slot.  cmd points at
      * the shell's validated user line; strip the "say " prefix. */

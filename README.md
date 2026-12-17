@@ -27,9 +27,9 @@ kuiheng
 The vendor name never appears as the product name — not in `uname`, not in the
 repo name, and not on the product line of the boot banner.
 
-[![Build 019](docs/build-019-screenshot.png)](docs/build-019-screenshot.png)
+[![Build 020](docs/build-020-screenshot.png)](docs/build-020-screenshot.png)
 
-*Build 019 running in QEMU — shared memory: two processes write different markers (`S` and `B`) and a shared counter into the SAME physical page at 0xB0000; `shm` dumps it.*
+*Build 020 running in QEMU — `selftest` exercises every shipped subsystem (PMM, heap, NGFS, IPC, brk, shared memory, scheduler) with no side effects: 7 passed, 0 failed.*
 
 
 ### Repo name and sysname
@@ -67,6 +67,7 @@ The two can never drift apart: `kuiheng-kernel` minus the `-kernel` suffix is ex
 - [x] Inter-process communication — single-slot IPC mailbox, `SYS_SEND`/`SYS_RECV`, `say` command
 - [x] User heap — `SYS_BRK` demand-maps physical pages, ring3 bump allocator, `mem` inspector
 - [x] Shared memory — one physical page mapped into every process at 0xB0000, zero-copy IPC
+- [x] Integrated self-test — `selftest` checks 7 subsystems with no lasting side effects
 - [x] Programmable banner — release boot screen drawn in VGA mode 13h from glyph records
 - [x] Text-mode CJK fallback — 夔衡 16×16 double-cell glyphs burned into the VGA font
 - [x] UEFI boot — PE32+ EFI application `BOOTX64.EFI` with GOP framebuffer output, runs on UEFI-only firmware without CSM (Build 13)
@@ -346,6 +347,14 @@ kernel_entry.asm (32-bit) -> kernel.c
   │    syscalls, zero copies (contrast the Build 017 kernel-copied mailbox).
   │  - `shm` reads the kernel identity view of that same page and prints
   │    both writers' markers + the counter as proof of true sharing.
+  │
+  │  Build 020 SELFTEST:
+  │  - `selftest` runs 7 subsystem checks in-kernel: PMM free pages, heap
+  │    alloc/write/read/free, NGFS temp-file CRUD, IPC send/recv round-trip,
+  │    brk grow-by-one-page then shrink, shared page + 2 live procs, and
+  │    round-robin scheduling counters.  All side effects are undone.
+  │  - Prints a per-check [PASS]/[FAIL] table + total; this build's own
+  │    selftest caught an over-strict page-count assertion during dev.
 ```
 
 ## Repository Layout
@@ -427,6 +436,7 @@ kuiheng-kernel/
 | 017 | 2026-12-16 | Inter-process communication — single-slot kernel IPC mailbox, `SYS_SEND`/`SYS_RECV`, `say` command, background process receives and prints |
 | 018 | 2026-12-17 | User heap — `SYS_BRK` demand-maps physical pages into per-process PT, ring3 bump allocator, `mem` inspector |
 | 019 | 2026-12-17 | Shared memory — one physical page mapped at 0xB0000 in every process PT, two writers + shared counter, `shm` inspector |
+| 020 | 2026-12-17 | Integrated self-test — `selftest` checks PMM/heap/NGFS/IPC/brk/SHM/SCHED, no lasting side effects |
 
 ### Build Contracts
 
@@ -434,6 +444,12 @@ Per [BUILD_POLICY.md](BUILD_POLICY.md), every public Build carries a three-line
 contract: **theme / verification / known limits**. Builds before 014 predate
 this policy and are recorded in the table above only. From 014 on, the full
 contract is below; `tools/ci/check-build-contract.sh` verifies the three lines.
+
+#### Build 020 — 集成自检 / Integrated self-test
+- **主题**：`selftest` 逐一验证 7 个已交付子系统——PMM / heap / NGFS / IPC / brk / SHM / 调度，无副作用。
+- **验收**：`make` → `selftest` → 7 项全 `[PASS]`、`RESULT: 7 passed, 0 failed`；自检后 shell 与调度继续正常。
+- **已知限制**：只测已实现子系统、无压力/并发测试、单跑一次无历史记录。
+- **不包含**：性能基准、真机硬件检测、原子自旋锁（单核抢占下会死锁，未实现）。
 
 #### Build 019 — 共享内存 / Shared memory
 - **主题**：两个 ring3 进程把 SAME 物理页映射到各自的 0xB0000，零拷贝交换数据——与消息槽形成 IPC 两件套。

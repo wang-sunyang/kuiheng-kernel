@@ -40,6 +40,7 @@ nightglean 出品 · *a nightglean kernel · 长夜拾星*
 - [x] Build 017：进程间通信（单槽 IPC 邮箱 + SYS_SEND/SYS_RECV + say 命令）
 - [x] Build 018：用户态堆（SYS_BRK 按需映射物理页 + ring3 bump allocator + mem 观察器）
 - [x] Build 019：共享内存（同一物理页映射到所有进程 0xB0000 + 零拷贝双写 + shm 观察器）
+- [x] Build 020：集成自检（selftest 逐一验证 7 个子系统、无副作用）
 
 ## 命名分层
 

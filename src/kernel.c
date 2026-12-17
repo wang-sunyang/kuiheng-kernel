@@ -600,8 +600,8 @@ void kernel_main(void)
 
     /* Boot-time demo: pre-feed commands so the shell shows real commands
      * executing even without physical keyboard input. */
-    /* Build 019: 演示共享内存 —— shm 显示两进程写入同一物理页的数据。 */
-    keyboard_inject("shm\n");
+    /* Build 020: 演示集成自检 —— selftest 跑全套子系统并报告 PASS/FAIL。 */
+    keyboard_inject("selftest\n");
 
     /* R6: 调度状态行单独占一行，终端窗口从它下面开始 ——
      * 原来状态行写死在 16 行、而终端窗口横跨 16 行，100Hz 的刷新会把

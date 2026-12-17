@@ -25,9 +25,9 @@ kuiheng
 
 厂牌名不会作为产品名出现 —— 不在 `uname` 里，不在 repo 名里，也不在引导页的产品行上。
 
-[![Build 019](docs/build-019-screenshot.png)](docs/build-019-screenshot.png)
+[![Build 020](docs/build-020-screenshot.png)](docs/build-020-screenshot.png)
 
-*Build 019 在 QEMU 中运行——共享内存：两个进程向 0xB0000 的同一物理页写入不同标记（S 和 B）及共享计数，`shm` 读出证明。*
+*Build 020 在 QEMU 中运行——`selftest` 逐一验证 7 个已交付子系统（PMM、堆、NGFS、IPC、brk、共享内存、调度），无副作用：7 passed, 0 failed。*
 
 
 ### 仓库名与 sysname
@@ -65,6 +65,7 @@ kuiheng
 - [x] 进程间通信——单槽 IPC 邮箱、`SYS_SEND`/`SYS_RECV`、`say` 命令
 - [x] 用户态堆——`SYS_BRK` 按需映射物理页、ring3 bump allocator、`mem` 观察器
 - [x] 共享内存——同一物理页映射到所有进程的 0xB0000、零拷贝 IPC
+- [x] 集成自检——`selftest` 逐一验证 7 个子系统、无副作用
 - [x] 可编程引导页——release 启动页在 VGA mode 13h 下按字形记录绘制
 - [x] 文本模式中文兜底——夔衡 16×16 双格字形烧进 VGA 字库
 - [x] UEFI 引导——PE32+ EFI 应用 `BOOTX64.EFI` + GOP 帧缓冲输出，纯 UEFI 固件不需要 CSM（Build 13）
@@ -315,6 +316,13 @@ kernel_entry.asm (32 位) -> kernel.c
   │    （user RW）。两个 ring3 进程用普通内存指令写不同字节 / 共享计数
   │    ——零系统调用、零拷贝（对比 Build 017 的内核拷贝邮箱）。
   │  - shm 读取该页的内核 identity 视图，打印双方标记 + 计数作为共享铁证。
+  │
+  │  Build 020 集成自检：
+  │  - selftest 在内核里跑 7 项检查：PMM 空闲页、堆分配/写读/释放、
+  │    NGFS 临时文件 CRUD、IPC 往返、brk 增长一页再缩回、共享页+2 存活进程、
+  │    轮转调度计数。所有副作用都撤销。
+  │  - 打印每项 [PASS]/[FAIL] + 总计；本 build 的自检在开发时就抓出过
+  │    一个过严的页数断言。
 ```
 
 ## 仓库结构
@@ -396,12 +404,19 @@ kuiheng-kernel/
 | 017 | 2026-12-16 | 进程间通信——内核单槽 IPC 邮箱、`SYS_SEND`/`SYS_RECV`、`say` 命令，后台进程接收并打印 |
 | 018 | 2026-12-17 | 用户态堆——`SYS_BRK` 按需映射物理页到每进程页表、ring3 bump allocator、`mem` 观察器 |
 | 019 | 2026-12-17 | 共享内存——同一物理页映射到所有进程 0xB0000、双写共享计数、`shm` 观察器 |
+| 020 | 2026-12-17 | 集成自检——`selftest` 验证 PMM/堆/NGFS/IPC/brk/SHM/调度 7 项、无副作用 |
 
 ### Build 契约
 
 按 [BUILD_POLICY.md](BUILD_POLICY.md)，每个公开 Build 带三行契约：**主题 / 验收 / 已知限制**。
 014 之前的 Build 早于该政策，只在上表简记。从 014 起完整契约如下；
 `tools/ci/check-build-contract.sh` 会校验这三行。
+
+#### Build 020 — 集成自检
+- **主题**：`selftest` 逐一验证 7 个已交付子系统——PMM / 堆 / NGFS / IPC / brk / SHM / 调度，无副作用。
+- **验收**：`make` → `selftest` → 7 项全 `[PASS]`、`RESULT: 7 passed, 0 failed`；自检后 shell 与调度继续正常。
+- **已知限制**：只测已实现子系统、无压力/并发测试、单跑一次无历史记录。
+- **不包含**：性能基准、真机硬件检测、原子自旋锁（单核抢占下会死锁，未实现）。
 
 #### Build 019 — 共享内存
 - **主题**：两个 ring3 进程把同一物理页映射到各自的 0xB0000，零拷贝交换数据——与消息槽形成 IPC 两件套。
