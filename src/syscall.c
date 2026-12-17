@@ -48,6 +48,32 @@ static void print_uint(unsigned int v)
     while (n) kprint(&b[--n], 1);
 }
 
+/* Build 018: `mem` — show each process's brk heap layout. */
+static void cmd_mem(void)
+{
+    static const char title[] = "\nHEAP (brk) per process\n";
+    kprint(title, sizeof(title) - 1);
+    for (int i = 0; i < MAX_PROCESSES; i++) {
+        struct heap_info hi;
+        process_heap_info(i, &hi);
+        kprint("  proc", 6);
+        print_uint((unsigned int)(i + 1));
+        kprint("  brk=0x", 8);
+        /* print hex via kprint of a small formatted string */
+        const char hx[] = "0123456789ABCDEF";
+        char h[8]; int n = 0;
+        for (int b = 28; b >= 0; b -= 4) h[n++] = hx[(hi.brk >> b) & 0xF];
+        kprint(h, n);
+        kprint("  pages=", 8);
+        print_uint(hi.pages);
+        kprint("/", 1);
+        print_uint(USER_HEAP_MAX_PAGES);
+        kprint("  used=", 7);
+        print_uint(hi.brk - hi.start);
+        kprint("B\n", 2);
+    }
+}
+
 /* Build 017: post a message into the single IPC slot.  `src` may be a user
  * pointer (validated) or a kernel buffer (from the command interpreter). */
 static int ipc_send(unsigned int from_pid, const char *src, unsigned int len)
@@ -96,7 +122,7 @@ static void cmd_stats(void)
 {
     static const char names[SYSCALL_AUDIT_SLOTS][10] = {
         "PRINT", "GETPID", "EXIT", "GETC", "PUTC", "EXEC",
-        "LS", "CAT", "WRITE", "PS", "UPTIME", "STATS", "SEND", "RECV"
+        "LS", "CAT", "WRITE", "PS", "UPTIME", "STATS", "SEND", "RECV", "BRK"
     };
     static const char title[] = "\nSYSCALL AUDIT (calls since boot)\n";
     kprint(title, sizeof(title) - 1);
@@ -252,7 +278,7 @@ static unsigned int sys_exec(const char *cmd, unsigned int len)
         static const char s[] =
             "\nCommands: help  uname  ver  whoami  ls  cat <file>\n"
             "          write <file> <text>  echo <text>  killbg (respawn demo)\n"
-            "          ps  uptime  stats  (observability)\n";
+            "          ps  uptime  stats  mem  (observability)\n";
         kprint(s, sizeof(s) - 1);
         return 1;
     }
@@ -272,7 +298,7 @@ static unsigned int sys_exec(const char *cmd, unsigned int len)
     if (str_eq(cmd, "ver", len)) {
         static const char s[] =
             "\n" KH_PRODUCT_CJK " " KH_PRODUCT_ASCII " " KH_VERSION
-            " - Build 017 - ring3 shell + NGFS + respawn + audit + IPC\n";
+            " - Build 018 - ring3 shell + NGFS + respawn + audit + IPC + brk heap\n";
         kprint(s, sizeof(s) - 1);
         return 1;
     }
@@ -283,6 +309,7 @@ static unsigned int sys_exec(const char *cmd, unsigned int len)
     }
     /* Build 015: observability commands. */
     if (str_eq(cmd, "ps", len)) { cmd_ps(); return 1; }
+    if (str_eq(cmd, "mem", len)) { cmd_mem(); return 1; }
     if (str_eq(cmd, "stats", len)) { cmd_stats(); return 1; }
     /* Build 017: `say <text>` posts a message to the IPC slot.  cmd points at
      * the shell's validated user line; strip the "say " prefix. */
@@ -415,7 +442,10 @@ int syscall_valid_user_range(unsigned int ptr, unsigned int len)
         || in_segment(kh_user_data_start, kh_user_data_end, ptr, len)
         || range_ok(USER_STACK_BASE,      ptr, len)
         || range_ok(USER_STACK_TOP - 0x1000u, ptr, len)   /* 用户栈第二页 */
-        || range_ok(PROC_PRIVATE_VADDR,   ptr, len);
+        || range_ok(PROC_PRIVATE_VADDR,   ptr, len)
+        /* Build 018: heap window.  Not-yet-brk'd pages are unmapped in the
+         * user PT, so a pointer there #PFs for kernel too — no privilege leak. */
+        || (ptr >= USER_HEAP_VADDR && (ptr + len - 1) < USER_HEAP_VADDR + USER_HEAP_MAX);
 }
 
 unsigned int syscall_dispatch(unsigned int num, unsigned int a,
@@ -500,6 +530,10 @@ unsigned int syscall_dispatch(unsigned int num, unsigned int a,
         /* EBX = user buf, ECX = maxlen.  Validate before kernel writes it. */
         if (!syscall_valid_user_range(a, b)) return SYS_EFAULT;
         return (unsigned int)ipc_recv((char *)a, b);
+
+    case SYS_BRK:
+        /* EBX = newbrk (0 = query).  process_brk operates on THIS pid. */
+        return process_brk(process_current_pid() - 1, a);
 
     case SYS_EXIT:
         /* The assembly stub handles the actual ring3->ring0 return.

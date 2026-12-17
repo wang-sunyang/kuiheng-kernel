@@ -11,6 +11,11 @@
  * and must NOT overlap kernel stacks (0x80000/0x81000) or user stack (0x94000).
  * 0x60000 is a safe unused window. */
 #define PROC_PRIVATE_VADDR     0x60000u
+/* Build 018: per-process growable heap (virtual window, 16 pages max). */
+#define USER_HEAP_VADDR        0xA0000u   /* 640KB: below kernel stacks, in PDE0 */
+#define USER_HEAP_MAX_PAGES    16u
+#define USER_HEAP_MAX          (USER_HEAP_MAX_PAGES * 0x1000u)
+
 #define PROC_KERNEL_STACK_BASE 0x80000u   /* kernel stacks: 0x80000, 0x81000 */
 #define PROC_KERNEL_STACK_SIZE 0x1000u
 #define PROC_USER_STACK        0x94000u
@@ -43,6 +48,19 @@ struct proc_info {
 };
 /* Fill *out with a snapshot of process idx. Returns 0 on success. */
 int process_info(int idx, struct proc_info *out);
+
+/* --- Build 018: growable heap (brk) --- */
+struct heap_info {
+    unsigned int start;        /* heap window base (USER_HEAP_VADDR) */
+    unsigned int brk;          /* current program break */
+    unsigned int limit;        /* hard upper bound */
+    unsigned int pages;        /* physical pages mapped so far */
+};
+/* newbrk==0: query only.  Otherwise grow/shrink the heap to newbrk,
+ * mapping/freeing physical pages and flushing TLB. Returns resulting brk,
+ * or 0 on error (out of range / allocation failure). */
+unsigned int process_brk(int idx, unsigned int newbrk);
+void process_heap_info(int idx, struct heap_info *out);
 
 /* --- Build 010: preemptive scheduling --- */
 /* Set process_mode and iret into process 0 (never returns). */

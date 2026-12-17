@@ -38,6 +38,7 @@ nightglean 出品 · *a nightglean kernel · 长夜拾星*
 - [x] Build 015：系统可观测性（ps 进程表 + uptime + syscall 审计统计）
 - [x] Build 016：引导页节奏（发布版 presents 后 350ms 呼吸，FAST_BOOT 跳过）
 - [x] Build 017：进程间通信（单槽 IPC 邮箱 + SYS_SEND/SYS_RECV + say 命令）
+- [x] Build 018：用户态堆（SYS_BRK 按需映射物理页 + ring3 bump allocator + mem 观察器）
 
 ## 命名分层
 

@@ -28,6 +28,7 @@
 #define SYS_STATS  11          /* print syscall audit counters */
 #define SYS_SEND   12          /* EBX = char* msg, ECX = len -> post to IPC slot */
 #define SYS_RECV   13          /* EBX = char* buf, ECX = maxlen -> bytes, 0=none */
+#define SYS_BRK    14          /* EBX = newbrk (0=query) -> resulting brk, 0=err */
 
 /* ============================================================
  *  Build 013: 统一错误返回

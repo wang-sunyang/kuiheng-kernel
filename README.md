@@ -27,9 +27,9 @@ kuiheng
 The vendor name never appears as the product name — not in `uname`, not in the
 repo name, and not on the product line of the boot banner.
 
-[![Build 017](docs/build-017-screenshot.png)](docs/build-017-screenshot.png)
+[![Build 018](docs/build-018-screenshot.png)](docs/build-018-screenshot.png)
 
-*Build 017 running in QEMU — inter-process communication: the shell posts `say hello from shell via IPC`, and the background process receives and prints it.*
+*Build 018 running in QEMU — a growable user heap: `SYS_BRK` maps physical pages on demand, a ring3 bump allocator writes `HELLO` and reads it back, and `mem` shows each process's brk layout.*
 
 
 ### Repo name and sysname
@@ -65,6 +65,7 @@ The two can never drift apart: `kuiheng-kernel` minus the `-kernel` suffix is ex
 - [x] Observability — `ps` process table, `uptime`, and per-syscall audit counters (`stats`)
 - [x] Boot banner cadence — release-only 350 ms pause after `presents`, `FAST_BOOT` skips it
 - [x] Inter-process communication — single-slot IPC mailbox, `SYS_SEND`/`SYS_RECV`, `say` command
+- [x] User heap — `SYS_BRK` demand-maps physical pages, ring3 bump allocator, `mem` inspector
 - [x] Programmable banner — release boot screen drawn in VGA mode 13h from glyph records
 - [x] Text-mode CJK fallback — 夔衡 16×16 double-cell glyphs burned into the VGA font
 - [x] UEFI boot — PE32+ EFI application `BOOTX64.EFI` with GOP framebuffer output, runs on UEFI-only firmware without CSM (Build 13)
@@ -327,6 +328,15 @@ kernel_entry.asm (32-bit) -> kernel.c
   │    process polls SYS_RECV each slice and SYS_PRINTs any message — the two
   │    ring3 processes now cooperate through the kernel.
   │  - Deliberately minimal: no queue, no blocking, no sync, lost on reboot.
+  │
+  │  Build 018 USER HEAP:
+  │  - Heap window [0xA0000, +64KB) is unmapped in each process PT at reset.
+  │    SYS_BRK(n) allocates PMM pages, installs them as user RW PTEs and
+  │    reloads CR3 to flush TLB; brk(0) queries, brk below base rejects.
+  │  - syscall_valid_user_range() accepts the heap window (unmapped pages
+  │    #PF for kernel too, so no privilege leak).
+  │  - ring3 shell demo: brk(0) -> brk(+16) -> write "HELLO" -> read back
+  │    -> SYS_PRINT.  `mem` shows per-process brk / mapped pages / used bytes.
 ```
 
 ## Repository Layout
@@ -406,6 +416,7 @@ kuiheng-kernel/
 | 015 | 2026-12-15 | Observability — `ps` process table, `uptime` (PIT ticks), `SYS_PS/SYS_UPTIME/SYS_STATS`, per-syscall audit counters |
 | 016 | 2026-12-16 | Boot banner cadence — release-only 350 ms breath after `presents` (PIT ch2 busy-wait, single-source `KH_BANNER_DELAY_MS`, `FAST_BOOT` skip) |
 | 017 | 2026-12-16 | Inter-process communication — single-slot kernel IPC mailbox, `SYS_SEND`/`SYS_RECV`, `say` command, background process receives and prints |
+| 018 | 2026-12-17 | User heap — `SYS_BRK` demand-maps physical pages into per-process PT, ring3 bump allocator, `mem` inspector |
 
 ### Build Contracts
 
@@ -413,6 +424,12 @@ Per [BUILD_POLICY.md](BUILD_POLICY.md), every public Build carries a three-line
 contract: **theme / verification / known limits**. Builds before 014 predate
 this policy and are recorded in the table above only. From 014 on, the full
 contract is below; `tools/ci/check-build-contract.sh` verifies the three lines.
+
+#### Build 018 — 用户态堆 / User heap
+- **主题**：ring3 进程拥有按需增长的用户堆——`SYS_BRK` 真正映射物理页，用户态 bump allocator 申请内存写入读回。
+- **验收**：`make` → 开机见 `malloc test: HELLO`；`mem` → proc1 `brk=0xA0010 pages=1/16 used=16B`、proc2 堆独立为 0；两遍构建 sha256 一致。
+- **已知限制**：单段堆、bump 无 free 碎片整理、上限 64KB、掉电丢失。
+- **不包含**：slab/伙伴分配器、多线程堆、共享内存。
 
 #### Build 017 — 进程间通信 / Inter-process communication
 - **主题**：两个 ring3 进程通过内核单消息槽交换文本——shell 用 `say` 发，后台进程收并打印。

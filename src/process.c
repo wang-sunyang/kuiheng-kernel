@@ -27,6 +27,8 @@ struct process_space {
     unsigned int fault_err;
     unsigned int fault_eip;
     unsigned int respawns;                                  /* Build 014: times revived */
+    unsigned int heap_brk;                                   /* Build 018: program break */
+    unsigned int heap_pages[USER_HEAP_MAX_PAGES];            /* physical pages backing heap */
 };
 
 static struct process_space spaces[MAX_PROCESSES];
@@ -163,6 +165,14 @@ static void process_reset(int p)
         pmm_free_page((void *)(unsigned long)s->private_phys);
         s->private_phys = 0;
     }
+    /* Build 018: return any heap pages from a previous incarnation. */
+    for (unsigned int h = 0; h < USER_HEAP_MAX_PAGES; h++) {
+        if (s->heap_pages[h]) {
+            pmm_free_page((void *)(unsigned long)s->heap_pages[h]);
+            s->heap_pages[h] = 0;
+        }
+    }
+    s->heap_brk = USER_HEAP_VADDR;
 
     /* Copy kernel PD (identity mappings for kernel + high RAM). */
     for (int i = 0; i < 1024; i++) s->pd[i] = kpd[i];
@@ -387,6 +397,71 @@ int process_info(int idx, struct proc_info *out)
     out->fault_vec  = s->fault_vec;
     out->fault_eip  = s->fault_eip;
     return 0;
+}
+
+/* ============================================================
+ *  Build 018: growable per-process heap via brk.
+ *
+ *  The heap window [USER_HEAP_VADDR, +64KB) lives in PDE0 of each
+ *  process page table.  Pages are NOT mapped at reset (PTE=0), so any
+ *  access before brk raises #PF.  process_brk allocates physical pages
+ *  from PMM, installs them as user RW PTEs, and reloads CR3 to flush the
+ *  TLB -- essential because the caller is usually running IN this space.
+ * ============================================================ */
+unsigned int process_brk(int idx, unsigned int newbrk)
+{
+    if (idx < 0 || idx >= MAX_PROCESSES) return 0;
+    struct process_space *s = &spaces[idx];
+
+    if (newbrk == 0) return s->heap_brk;         /* query */
+
+    unsigned int limit = USER_HEAP_VADDR + USER_HEAP_MAX;
+    if (newbrk < USER_HEAP_VADDR || newbrk > limit) return 0;  /* out of range */
+
+    unsigned int old_page = (s->heap_brk - USER_HEAP_VADDR) / 4096;
+    unsigned int new_page = (newbrk - USER_HEAP_VADDR + 4095) / 4096;
+
+    if (new_page > USER_HEAP_MAX_PAGES) return 0;
+
+    if (new_page > old_page) {
+        /* Grow: map each newly covered page into this process's PT. */
+        for (unsigned int pg = old_page; pg < new_page; pg++) {
+            unsigned int vaddr = USER_HEAP_VADDR + pg * 4096;
+            void *phys = pmm_alloc_page();
+            if (!phys) return 0;                  /* alloc failed: no partial commit */
+            unsigned int pp = (unsigned int)(unsigned long)phys;
+            unsigned char *p = (unsigned char *)phys;
+            for (int i = 0; i < 4096; i++) p[i] = 0;   /* zero the page */
+            s->heap_pages[pg] = pp;
+            s->pt[vaddr / 4096] = pp | 0x07;     /* Present + RW + User */
+        }
+        /* Flush TLB: reload CR3 with this process's PD. */
+        write_cr3((unsigned int)(unsigned long)s->pd);
+    } else if (new_page < old_page) {
+        /* Shrink: unmap and free pages no longer needed. */
+        for (unsigned int pg = new_page; pg < old_page; pg++) {
+            if (s->heap_pages[pg]) {
+                pmm_free_page((void *)(unsigned long)s->heap_pages[pg]);
+                s->heap_pages[pg] = 0;
+            }
+            unsigned int vaddr = USER_HEAP_VADDR + pg * 4096;
+            s->pt[vaddr / 4096] = 0;              /* unmapped */
+        }
+        write_cr3((unsigned int)(unsigned long)s->pd);
+    }
+
+    s->heap_brk = newbrk;
+    return newbrk;
+}
+
+void process_heap_info(int idx, struct heap_info *out)
+{
+    if (idx < 0 || idx >= MAX_PROCESSES || !out) return;
+    struct process_space *s = &spaces[idx];
+    out->start = USER_HEAP_VADDR;
+    out->brk   = s->heap_brk;
+    out->limit = USER_HEAP_VADDR + USER_HEAP_MAX;
+    out->pages = (s->heap_brk - USER_HEAP_VADDR + 4095) / 4096;
 }
 
 char *process_private_page(int idx)

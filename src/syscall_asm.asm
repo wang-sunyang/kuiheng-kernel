@@ -97,6 +97,57 @@ section .usertext
 
 global shell_program
 shell_program:
+    ; --- Build 018: user-space bump allocator demo ---
+    ; SYS_BRK(0) queries the current program break (= heap base).
+    mov eax, 14                     ; SYS_BRK
+    xor ebx, ebx                    ; 0 => query
+    int 0x80
+    mov esi, eax                    ; esi = heap base (old brk)
+
+    ; Grow the heap by 16 bytes: SYS_BRK(old+16).
+    add eax, 16
+    mov ebx, eax
+    mov eax, 14
+    int 0x80
+    test eax, eax
+    jz .malloc_fail                 ; brk failed -> skip demo
+
+    ; malloc returned memory at [esi]. Write "HELLO\0" into the heap.
+    mov byte [esi + 0], 'H'
+    mov byte [esi + 1], 'E'
+    mov byte [esi + 2], 'L'
+    mov byte [esi + 3], 'L'
+    mov byte [esi + 4], 'O'
+    mov byte [esi + 5], 0
+    ; Read back byte 0 and verify (proves heap is genuinely RW for ring3).
+    cmp byte [esi], 'H'
+    jne .malloc_fail
+
+    ; Print "malloc test: " + the 5 bytes read from the heap.
+    mov eax, 0
+    mov ebx, malloc_msg
+    mov ecx, malloc_msg_len
+    int 0x80
+    mov eax, 0
+    mov ebx, esi
+    mov ecx, 5
+    int 0x80
+    ; newline so the shell prompt starts on its own line
+    mov eax, 4                      ; SYS_PUTC '\n'
+    mov ebx, 10
+    int 0x80
+    jmp .malloc_done
+
+.malloc_fail:
+    mov eax, 0
+    mov ebx, malloc_fail_msg
+    mov ecx, malloc_fail_len
+    int 0x80
+    mov eax, 4                      ; SYS_PUTC '\n'
+    mov ebx, 10
+    int 0x80
+
+.malloc_done:
     ; Print initial prompt "kuiheng> "
     mov eax, 0                      ; SYS_PRINT
     mov ebx, prompt
@@ -201,3 +252,8 @@ prompt_len:  equ 9                      ; sizeof("kuiheng> ")-1
 cmdline:     times 64 db 0
 ; Build 017: IPC receive buffer — must be in .userdata (U/S=1 RW), not .bss.
 ipc_buf:     times 65 db 0
+; Build 018: malloc demo strings.
+malloc_msg:      db "malloc test: ", 0
+malloc_msg_len:  equ 13
+malloc_fail_msg: db "malloc FAILED", 0
+malloc_fail_len: equ 13
