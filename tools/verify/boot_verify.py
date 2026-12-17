@@ -135,10 +135,18 @@ def main():
             else:
                 check('banner(release): 首行是厂牌 nightglean presents',
                       banner.startswith('nightglean presents'), repr(banner[:40]))
-                check('banner(release): 六行 + slogan + tagline',
+                # Build 016: "nightglean presents" 与产品行之间原本是空行，
+                # 现改为 KH_BANNER_DELAY_MS(350ms) 的时间留白 —— 空行删除，
+                # 串口从 6 行变 5 行。这里断言 5 行 + 两行紧邻（中间无空行），
+                # 证明是节奏延时而非空间留白。延时时长本身由带时间戳的串口
+                # 采样验证（docs/build-016-timing.txt）。
+                blines = banner.splitlines()
+                check('banner(release): 五行(presents紧邻产品行) + slogan + tagline',
                       '夔鼓一响，雷霆有律。' in banner and 'redefining the OS.' in banner
-                      and len(banner.splitlines()) == 6,
-                      'lines=%d' % len(banner.splitlines()))
+                      and len(blines) == 5
+                      and blines[0] == 'nightglean presents'
+                      and blines[1] == '夔衡 Kuiheng 0.1.0',
+                      'lines=%d first2=%r' % (len(blines), blines[:2]))
                 # 0007：发布版引导页改走 VGA 13h 图形模式自绘，文本行断言
                 # 已不再适用，改为对真实显存（0xA0000, 64000 B）的断言：
                 #   1) 停留窗口内确实是 13h（screendump 出 320x200）
