@@ -27,9 +27,9 @@ kuiheng
 The vendor name never appears as the product name — not in `uname`, not in the
 repo name, and not on the product line of the boot banner.
 
-[![Build 018](docs/build-018-screenshot.png)](docs/build-018-screenshot.png)
+[![Build 019](docs/build-019-screenshot.png)](docs/build-019-screenshot.png)
 
-*Build 018 running in QEMU — a growable user heap: `SYS_BRK` maps physical pages on demand, a ring3 bump allocator writes `HELLO` and reads it back, and `mem` shows each process's brk layout.*
+*Build 019 running in QEMU — shared memory: two processes write different markers (`S` and `B`) and a shared counter into the SAME physical page at 0xB0000; `shm` dumps it.*
 
 
 ### Repo name and sysname
@@ -66,6 +66,7 @@ The two can never drift apart: `kuiheng-kernel` minus the `-kernel` suffix is ex
 - [x] Boot banner cadence — release-only 350 ms pause after `presents`, `FAST_BOOT` skips it
 - [x] Inter-process communication — single-slot IPC mailbox, `SYS_SEND`/`SYS_RECV`, `say` command
 - [x] User heap — `SYS_BRK` demand-maps physical pages, ring3 bump allocator, `mem` inspector
+- [x] Shared memory — one physical page mapped into every process at 0xB0000, zero-copy IPC
 - [x] Programmable banner — release boot screen drawn in VGA mode 13h from glyph records
 - [x] Text-mode CJK fallback — 夔衡 16×16 double-cell glyphs burned into the VGA font
 - [x] UEFI boot — PE32+ EFI application `BOOTX64.EFI` with GOP framebuffer output, runs on UEFI-only firmware without CSM (Build 13)
@@ -337,6 +338,14 @@ kernel_entry.asm (32-bit) -> kernel.c
   │    #PF for kernel too, so no privilege leak).
   │  - ring3 shell demo: brk(0) -> brk(+16) -> write "HELLO" -> read back
   │    -> SYS_PRINT.  `mem` shows per-process brk / mapped pages / used bytes.
+  │
+  │  Build 019 SHARED MEMORY:
+  │  - ONE physical page is allocated once in process_init() and mapped at
+  │    0xB0000 (U/S=1 RW) in EVERY process PT.  Two ring3 processes write
+  │    different bytes / a shared counter with plain memory ops — zero
+  │    syscalls, zero copies (contrast the Build 017 kernel-copied mailbox).
+  │  - `shm` reads the kernel identity view of that same page and prints
+  │    both writers' markers + the counter as proof of true sharing.
 ```
 
 ## Repository Layout
@@ -417,6 +426,7 @@ kuiheng-kernel/
 | 016 | 2026-12-16 | Boot banner cadence — release-only 350 ms breath after `presents` (PIT ch2 busy-wait, single-source `KH_BANNER_DELAY_MS`, `FAST_BOOT` skip) |
 | 017 | 2026-12-16 | Inter-process communication — single-slot kernel IPC mailbox, `SYS_SEND`/`SYS_RECV`, `say` command, background process receives and prints |
 | 018 | 2026-12-17 | User heap — `SYS_BRK` demand-maps physical pages into per-process PT, ring3 bump allocator, `mem` inspector |
+| 019 | 2026-12-17 | Shared memory — one physical page mapped at 0xB0000 in every process PT, two writers + shared counter, `shm` inspector |
 
 ### Build Contracts
 
@@ -424,6 +434,12 @@ Per [BUILD_POLICY.md](BUILD_POLICY.md), every public Build carries a three-line
 contract: **theme / verification / known limits**. Builds before 014 predate
 this policy and are recorded in the table above only. From 014 on, the full
 contract is below; `tools/ci/check-build-contract.sh` verifies the three lines.
+
+#### Build 019 — 共享内存 / Shared memory
+- **主题**：两个 ring3 进程把 SAME 物理页映射到各自的 0xB0000，零拷贝交换数据——与消息槽形成 IPC 两件套。
+- **验收**：`make` → `shm` → `shell[S]=S  bg[B]=B  shared_counter=<n>`，计数持续增长；两遍构建 sha256 一致。
+- **已知限制**：单页 4KB、无硬件同步原语、共享页跨 respawn 保留、掉电丢失。
+- **不包含**：消息队列、信号量、共享页权限控制。
 
 #### Build 018 — 用户态堆 / User heap
 - **主题**：ring3 进程拥有按需增长的用户堆——`SYS_BRK` 真正映射物理页，用户态 bump allocator 申请内存写入读回。

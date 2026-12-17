@@ -32,6 +32,8 @@ struct process_space {
 };
 
 static struct process_space spaces[MAX_PROCESSES];
+/* Build 019: ONE physical page shared by every process at USER_SHM_VADDR. */
+static unsigned int shm_phys = 0;
 static unsigned int kernel_cr3 = 0;
 static int current_proc = 0;
 int process_mode = 0;                     /* 1 while preempting user processes */
@@ -193,13 +195,16 @@ static void process_reset(int p)
         unsigned int vaddr = i * 4096;
         unsigned int phys  = vaddr;
         unsigned int flags = 0x03;               /* supervisor by default */
-        if (vaddr == PROC_PRIVATE_VADDR) {
-            phys = s->private_phys;
-            flags = s->private_phys ? 0x07 : 0x03;
-        } else {
-            unsigned int uflags = user_page_pte_flags(vaddr);
-            if (uflags) flags = uflags;          /* 用户代码段只读；数据/栈可写 */
-        }
+            if (vaddr == PROC_PRIVATE_VADDR) {
+                phys = s->private_phys;
+                flags = s->private_phys ? 0x07 : 0x03;
+            } else if (vaddr == USER_SHM_VADDR) {
+                phys = shm_phys;                     /* Build 019: SAME physical page */
+                flags = shm_phys ? 0x07 : 0x03;      /* user RW */
+            } else {
+                unsigned int uflags = user_page_pte_flags(vaddr);
+                if (uflags) flags = uflags;          /* 用户代码段只读；数据/栈可写 */
+            }
         s->pt[i] = phys | flags;
     }
     s->pd[0] = (unsigned int)(unsigned long)s->pt | 0x07;  /* PDE0 -> our PT */
@@ -221,6 +226,16 @@ static void process_reset(int p)
 void process_init(void)
 {
     kernel_cr3 = read_cr3();
+
+    /* Build 019: allocate the single shared physical page once, before any
+     * process page table is built.  process_reset() maps it into each PT. */
+    void *shm = pmm_alloc_page();
+    shm_phys = shm ? (unsigned int)(unsigned long)shm : 0;
+    if (shm) {
+        unsigned char *sp = (unsigned char *)shm;
+        for (int i = 0; i < 4096; i++) sp[i] = 0;   /* zero-filled */
+    }
+
     for (int p = 0; p < MAX_PROCESSES; p++) {
         spaces[p].respawns = 0;
         process_reset(p);
@@ -468,6 +483,13 @@ char *process_private_page(int idx)
 {
     if (idx < 0 || idx >= MAX_PROCESSES) return 0;
     return (char *)(unsigned long)spaces[idx].private_phys;
+}
+
+/* Build 019: kernel identity view of the shared page (same physical page
+ * that every process sees at USER_SHM_VADDR). */
+char *process_shm_page(void)
+{
+    return shm_phys ? (char *)(unsigned long)shm_phys : 0;
 }
 
 /* ============================================================

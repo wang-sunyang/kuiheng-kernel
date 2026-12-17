@@ -25,9 +25,9 @@ kuiheng
 
 厂牌名不会作为产品名出现 —— 不在 `uname` 里，不在 repo 名里，也不在引导页的产品行上。
 
-[![Build 018](docs/build-018-screenshot.png)](docs/build-018-screenshot.png)
+[![Build 019](docs/build-019-screenshot.png)](docs/build-019-screenshot.png)
 
-*Build 018 在 QEMU 中运行——可增长的用户堆：`SYS_BRK` 按需映射物理页，ring3 bump allocator 写入 HELLO 并读回，`mem` 显示各进程堆布局。*
+*Build 019 在 QEMU 中运行——共享内存：两个进程向 0xB0000 的同一物理页写入不同标记（S 和 B）及共享计数，`shm` 读出证明。*
 
 
 ### 仓库名与 sysname
@@ -64,6 +64,7 @@ kuiheng
 - [x] 引导页节奏——发布版 `presents` 后 350ms 呼吸停顿，`FAST_BOOT` 可跳过
 - [x] 进程间通信——单槽 IPC 邮箱、`SYS_SEND`/`SYS_RECV`、`say` 命令
 - [x] 用户态堆——`SYS_BRK` 按需映射物理页、ring3 bump allocator、`mem` 观察器
+- [x] 共享内存——同一物理页映射到所有进程的 0xB0000、零拷贝 IPC
 - [x] 可编程引导页——release 启动页在 VGA mode 13h 下按字形记录绘制
 - [x] 文本模式中文兜底——夔衡 16×16 双格字形烧进 VGA 字库
 - [x] UEFI 引导——PE32+ EFI 应用 `BOOTX64.EFI` + GOP 帧缓冲输出，纯 UEFI 固件不需要 CSM（Build 13）
@@ -308,6 +309,12 @@ kernel_entry.asm (32 位) -> kernel.c
   │    不构成越权）。
   │  - ring3 shell 演示：brk(0) → brk(+16) → 写 "HELLO" → 读回 →
   │    SYS_PRINT；mem 显示每进程 brk / 已映射页 / 已用字节。
+  │
+  │  Build 019 共享内存：
+  │  - process_init() 只分配一个物理页，映射到每个进程页表的 0xB0000
+  │    （user RW）。两个 ring3 进程用普通内存指令写不同字节 / 共享计数
+  │    ——零系统调用、零拷贝（对比 Build 017 的内核拷贝邮箱）。
+  │  - shm 读取该页的内核 identity 视图，打印双方标记 + 计数作为共享铁证。
 ```
 
 ## 仓库结构
@@ -388,12 +395,19 @@ kuiheng-kernel/
 | 016 | 2026-12-16 | 引导页节奏——发布版 `presents` 后 350ms 呼吸（PIT ch2 忙等、单一真源 `KH_BANNER_DELAY_MS`、`FAST_BOOT` 跳过）|
 | 017 | 2026-12-16 | 进程间通信——内核单槽 IPC 邮箱、`SYS_SEND`/`SYS_RECV`、`say` 命令，后台进程接收并打印 |
 | 018 | 2026-12-17 | 用户态堆——`SYS_BRK` 按需映射物理页到每进程页表、ring3 bump allocator、`mem` 观察器 |
+| 019 | 2026-12-17 | 共享内存——同一物理页映射到所有进程 0xB0000、双写共享计数、`shm` 观察器 |
 
 ### Build 契约
 
 按 [BUILD_POLICY.md](BUILD_POLICY.md)，每个公开 Build 带三行契约：**主题 / 验收 / 已知限制**。
 014 之前的 Build 早于该政策，只在上表简记。从 014 起完整契约如下；
 `tools/ci/check-build-contract.sh` 会校验这三行。
+
+#### Build 019 — 共享内存
+- **主题**：两个 ring3 进程把同一物理页映射到各自的 0xB0000，零拷贝交换数据——与消息槽形成 IPC 两件套。
+- **验收**：`make` → `shm` → `shell[S]=S  bg[B]=B  shared_counter=<n>`，计数持续增长；两遍构建 sha256 一致。
+- **已知限制**：单页 4KB、无硬件同步原语、共享页跨 respawn 保留、掉电丢失。
+- **不包含**：消息队列、信号量、共享页权限控制。
 
 #### Build 018 — 用户态堆
 - **主题**：ring3 进程拥有按需增长的用户堆——`SYS_BRK` 真正映射物理页，用户态 bump allocator 申请内存写入读回。

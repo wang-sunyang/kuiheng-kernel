@@ -74,6 +74,27 @@ static void cmd_mem(void)
     }
 }
 
+/* Build 019: dump the shared page.  Both processes write to the SAME
+ * physical page at virtual 0xB0000; seeing both markers + one counter
+ * proves real shared memory (not the copy-based IPC mailbox). */
+static void cmd_shm(void)
+{
+    static const char title[] = "\nSHARED PAGE @0xB0000 (one physical page)\n";
+    kprint(title, sizeof(title) - 1);
+    char *sp = process_shm_page();
+    if (!sp) { kprint("  not allocated\n", 16); return; }
+    kprint("  shell[S]=", 11);
+    char s[2] = { sp[0] ? sp[0] : '.', 0 };
+    kprint(s, 1);
+    kprint("  bg[B]=", 8);
+    char b[2] = { sp[1] ? sp[1] : '.', 0 };
+    kprint(b, 1);
+    kprint("  shared_counter=", 17);
+    unsigned int c = *(unsigned int *)(void *)(sp + 4);
+    print_uint(c);
+    kprint("\n", 1);
+}
+
 /* Build 017: post a message into the single IPC slot.  `src` may be a user
  * pointer (validated) or a kernel buffer (from the command interpreter). */
 static int ipc_send(unsigned int from_pid, const char *src, unsigned int len)
@@ -278,7 +299,7 @@ static unsigned int sys_exec(const char *cmd, unsigned int len)
         static const char s[] =
             "\nCommands: help  uname  ver  whoami  ls  cat <file>\n"
             "          write <file> <text>  echo <text>  killbg (respawn demo)\n"
-            "          ps  uptime  stats  mem  (observability)\n";
+            "          ps  uptime  stats  mem  shm  (observability)\n";
         kprint(s, sizeof(s) - 1);
         return 1;
     }
@@ -298,7 +319,7 @@ static unsigned int sys_exec(const char *cmd, unsigned int len)
     if (str_eq(cmd, "ver", len)) {
         static const char s[] =
             "\n" KH_PRODUCT_CJK " " KH_PRODUCT_ASCII " " KH_VERSION
-            " - Build 018 - ring3 shell + NGFS + respawn + audit + IPC + brk heap\n";
+            " - Build 019 - ring3 shell + NGFS + respawn + audit + IPC + heap + shm\n";
         kprint(s, sizeof(s) - 1);
         return 1;
     }
@@ -310,6 +331,7 @@ static unsigned int sys_exec(const char *cmd, unsigned int len)
     /* Build 015: observability commands. */
     if (str_eq(cmd, "ps", len)) { cmd_ps(); return 1; }
     if (str_eq(cmd, "mem", len)) { cmd_mem(); return 1; }
+    if (str_eq(cmd, "shm", len)) { cmd_shm(); return 1; }
     if (str_eq(cmd, "stats", len)) { cmd_stats(); return 1; }
     /* Build 017: `say <text>` posts a message to the IPC slot.  cmd points at
      * the shell's validated user line; strip the "say " prefix. */

@@ -15,6 +15,10 @@
 #define USER_HEAP_VADDR        0xA0000u   /* 640KB: below kernel stacks, in PDE0 */
 #define USER_HEAP_MAX_PAGES    16u
 #define USER_HEAP_MAX          (USER_HEAP_MAX_PAGES * 0x1000u)
+/* Build 019: one physical page shared by all processes, mapped U/S=1 RW
+ * at the SAME virtual address in every page table.  0xB0000 is the gap
+ * between the heap window (<=0xAFFFF) and VGA (0xB8000), inside PDE0. */
+#define USER_SHM_VADDR         0xB0000u
 
 #define PROC_KERNEL_STACK_BASE 0x80000u   /* kernel stacks: 0x80000, 0x81000 */
 #define PROC_KERNEL_STACK_SIZE 0x1000u
@@ -61,6 +65,9 @@ struct heap_info {
  * or 0 on error (out of range / allocation failure). */
 unsigned int process_brk(int idx, unsigned int newbrk);
 void process_heap_info(int idx, struct heap_info *out);
+
+/* --- Build 019: shared memory page (kernel-side identity view) --- */
+char *process_shm_page(void);
 
 /* --- Build 010: preemptive scheduling --- */
 /* Set process_mode and iret into process 0 (never returns). */

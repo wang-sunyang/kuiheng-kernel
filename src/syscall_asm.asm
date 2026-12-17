@@ -97,6 +97,10 @@ section .usertext
 
 global shell_program
 shell_program:
+    ; --- Build 019: claim the shared page as the shell's slot ---
+    ; Every process maps PHYSICALLY THE SAME page at virtual 0xB0000.
+    mov byte [0xB0000], 'S'         ; shell marker -> shared page byte 0
+
     ; --- Build 018: user-space bump allocator demo ---
     ; SYS_BRK(0) queries the current program break (= heap base).
     mov eax, 14                     ; SYS_BRK
@@ -212,6 +216,11 @@ shell_program:
 ; ------------------------------------------------------------
 user_program:
 .loop:
+    ; --- Build 019: write MY marker + bump the SHARED counter ---
+    ; 0xB0000 maps to the SAME physical page the shell writes 'S' into.
+    mov byte [0xB0001], 'B'         ; background marker -> shared byte 1
+    add dword [0xB0004], 1          ; shared counter -> shared bytes 4..7
+
     ; 64 位私有计数器：低 32 位 0x60004，高 32 位 0x60008。
     ; 原来是 inc byte [0x60001]，256 次自增就回绕，屏上会跳回 0；
     ; 32 位也不够（实测约 42 秒一圈），所以按 64 位累加。
