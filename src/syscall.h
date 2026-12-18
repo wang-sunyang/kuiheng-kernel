@@ -29,6 +29,7 @@
 #define SYS_SEND   12          /* EBX = char* msg, ECX = len -> post to IPC slot */
 #define SYS_RECV   13          /* EBX = char* buf, ECX = maxlen -> bytes, 0=none */
 #define SYS_BRK    14          /* EBX = newbrk (0=query) -> resulting brk, 0=err */
+#define SYS_SLEEP  15          /* EBX = milliseconds -> busy-wait sleep (min duration) */
 
 /* ============================================================
  *  Build 013: 统一错误返回

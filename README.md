@@ -27,9 +27,9 @@ kuiheng
 The vendor name never appears as the product name — not in `uname`, not in the
 repo name, and not on the product line of the boot banner.
 
-[![Build 020](docs/build-020-screenshot.png)](docs/build-020-screenshot.png)
+[![Build 021](docs/build-021-screenshot.png)](docs/build-021-screenshot.png)
 
-*Build 020 running in QEMU — `selftest` exercises every shipped subsystem (PMM, heap, NGFS, IPC, brk, shared memory, scheduler) with no side effects: 7 passed, 0 failed.*
+*Build 021 running in QEMU — a millisecond `sleep` syscall (PIT ch2 busy-wait) plus the `selftest` health check; a stale CI assertion was corrected to reflect crash self-healing.*
 
 
 ### Repo name and sysname
@@ -68,6 +68,7 @@ The two can never drift apart: `kuiheng-kernel` minus the `-kernel` suffix is ex
 - [x] User heap — `SYS_BRK` demand-maps physical pages, ring3 bump allocator, `mem` inspector
 - [x] Shared memory — one physical page mapped into every process at 0xB0000, zero-copy IPC
 - [x] Integrated self-test — `selftest` checks 7 subsystems with no lasting side effects
+- [x] Millisecond sleep — `SYS_SLEEP` / `sleep <ms>` via PIT ch2 busy-wait
 - [x] Programmable banner — release boot screen drawn in VGA mode 13h from glyph records
 - [x] Text-mode CJK fallback — 夔衡 16×16 double-cell glyphs burned into the VGA font
 - [x] UEFI boot — PE32+ EFI application `BOOTX64.EFI` with GOP framebuffer output, runs on UEFI-only firmware without CSM (Build 13)
@@ -355,6 +356,15 @@ kernel_entry.asm (32-bit) -> kernel.c
   │    round-robin scheduling counters.  All side effects are undone.
   │  - Prints a per-check [PASS]/[FAIL] table + total; this build's own
   │    selftest caught an over-strict page-count assertion during dev.
+  │
+  │  Build 021 MILLISECOND SLEEP:
+  │  - SYS_SLEEP(ms) busy-waits PIT ch2 (1..5000ms cap).  Private PIT-ch2
+  │    helper in syscall.c — deliberately NOT reusing kernel.c's banner
+  │    delay, whose framebuffer sha256 is CI-locked.
+  │  - int 0x80 gates clear IF, so no IRQ0 fires mid-syscall: timer_ticks
+  │    freezes and the scheduler is suspended for the pause (busy-wait cost).
+  │  - Audit slots grew 16 -> 32 (SYS_SLEEP=15 filled the old table).
+  │  - Corrected stale CI text "dead process never respawns" -> self-healing.
 ```
 
 ## Repository Layout
@@ -437,6 +447,7 @@ kuiheng-kernel/
 | 018 | 2026-12-17 | User heap — `SYS_BRK` demand-maps physical pages into per-process PT, ring3 bump allocator, `mem` inspector |
 | 019 | 2026-12-17 | Shared memory — one physical page mapped at 0xB0000 in every process PT, two writers + shared counter, `shm` inspector |
 | 020 | 2026-12-17 | Integrated self-test — `selftest` checks PMM/heap/NGFS/IPC/brk/SHM/SCHED, no lasting side effects |
+| 021 | 2026-12-18 | Millisecond sleep — `SYS_SLEEP` (PIT ch2 busy-wait, 1..5000ms), audit slots 16→32, corrected stale CI assertion |
 
 ### Build Contracts
 
@@ -444,6 +455,12 @@ Per [BUILD_POLICY.md](BUILD_POLICY.md), every public Build carries a three-line
 contract: **theme / verification / known limits**. Builds before 014 predate
 this policy and are recorded in the table above only. From 014 on, the full
 contract is below; `tools/ci/check-build-contract.sh` verifies the three lines.
+
+#### Build 021 — 毫秒休眠 / Millisecond sleep
+- **主题**：`SYS_SLEEP` 提供毫秒级休眠（PIT ch2 忙等），shell 用 `sleep <ms>` 演示；审计表扩容；修正过时的 CI 文案。
+- **验收**：`make` → `sleep 300` 显示 `sleep 300ms ... done`；固定 2.5 秒抓屏对比 `sleep 300`（sw≈105）vs `sleep 3000`（sw≈1），证明时长与参数成正比；两遍 sha256 一致。
+- **已知限制**：忙等占 CPU 且 int 0x80 清 IF 使调度冻结、无唤醒中断、精度受 PIT 分辨率(~1ms)限制。
+- **不包含**：非阻塞定时器、定时器链表、睡眠队列（需可唤醒中断）。
 
 #### Build 020 — 集成自检 / Integrated self-test
 - **主题**：`selftest` 逐一验证 7 个已交付子系统——PMM / heap / NGFS / IPC / brk / SHM / 调度，无副作用。

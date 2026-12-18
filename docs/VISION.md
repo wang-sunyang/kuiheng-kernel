@@ -41,6 +41,7 @@ nightglean 出品 · *a nightglean kernel · 长夜拾星*
 - [x] Build 018：用户态堆（SYS_BRK 按需映射物理页 + ring3 bump allocator + mem 观察器）
 - [x] Build 019：共享内存（同一物理页映射到所有进程 0xB0000 + 零拷贝双写 + shm 观察器）
 - [x] Build 020：集成自检（selftest 逐一验证 7 个子系统、无副作用）
+- [x] Build 021：毫秒休眠（SYS_SLEEP / PIT ch2 忙等 + 审计表扩容 + CI 文案诚实性修正）
 
 ## 命名分层
 

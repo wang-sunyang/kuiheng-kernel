@@ -23,8 +23,44 @@ void syscall_set_putc(putc_fn fn)  { kputc = fn; }
  *  Build 015: syscall audit counters.  Every syscall_dispatch call
  *  bumps its slot once; the kernel never exposes these for writing.
  * ============================================================ */
-#define SYSCALL_AUDIT_SLOTS 16
+/* Build 021: grew 16 -> 32.  SYS_SLEEP is 15; the old table was full. */
+#define SYSCALL_AUDIT_SLOTS 32
 static unsigned int syscall_counts[SYSCALL_AUDIT_SLOTS];
+
+/* ============================================================
+ *  Build 021: millisecond sleep via PIT channel 2 one-shot.
+ *
+ *  Deliberately a PRIVATE copy of the PIT-ch2 primitive rather than reusing
+ *  kernel.c's kh_delay_ms(): that one is #if'd for the release banner whose
+ *  framebuffer sha256 is locked by CI.  Touching it risks a CI regression.
+ *  Semantics: "sleep AT LEAST ms" — preemption may lengthen it, never shorten.
+ * ============================================================ */
+static inline void slp_outb(unsigned short port, unsigned char v)
+{
+    __asm__ volatile ("outb %0, %1" :: "a"(v), "d"(port));
+}
+static inline unsigned char slp_inb(unsigned short port)
+{
+    unsigned char v;
+    __asm__ volatile ("inb %1, %0" : "=a"(v) : "d"(port));
+    return v;
+}
+static void sys_sleep_ms(unsigned int ms)
+{
+    while (ms > 0) {
+        unsigned int chunk = ms > 50 ? 50 : ms;
+        unsigned int div = (1193182u / 1000u) * chunk;
+        unsigned char lo = slp_inb(0x61);
+        slp_outb(0x61, (unsigned char)(lo & 0xFC));            /* gate LOW first */
+        slp_outb(0x43, 0xB0);                                  /* ch2, mode 0, lo/hi */
+        slp_outb(0x42, (unsigned char)(div & 0xFF));
+        slp_outb(0x42, (unsigned char)((div >> 8) & 0xFF));
+        slp_outb(0x61, (unsigned char)((lo & 0xFC) | 0x01));  /* gate HIGH: rising edge starts count */
+        while (!(slp_inb(0x61) & 0x20)) { }                   /* terminal count */
+        slp_outb(0x61, (unsigned char)(lo & 0xFC));            /* gate off */
+        ms -= chunk;
+    }
+}
 
 /* ============================================================
  *  Build 017: one-slot IPC mailbox.
@@ -244,7 +280,8 @@ static void cmd_stats(void)
 {
     static const char names[SYSCALL_AUDIT_SLOTS][10] = {
         "PRINT", "GETPID", "EXIT", "GETC", "PUTC", "EXEC",
-        "LS", "CAT", "WRITE", "PS", "UPTIME", "STATS", "SEND", "RECV", "BRK"
+        "LS", "CAT", "WRITE", "PS", "UPTIME", "STATS", "SEND", "RECV", "BRK",
+        "SLEEP"
     };
     static const char title[] = "\nSYSCALL AUDIT (calls since boot)\n";
     kprint(title, sizeof(title) - 1);
@@ -400,7 +437,7 @@ static unsigned int sys_exec(const char *cmd, unsigned int len)
         static const char s[] =
             "\nCommands: help  uname  ver  whoami  ls  cat <file>\n"
             "          write <file> <text>  echo <text>  killbg (respawn demo)\n"
-            "          ps  uptime  stats  mem  shm  selftest\n";
+            "          ps  uptime  stats  mem  shm  selftest  sleep <ms>\n";
         kprint(s, sizeof(s) - 1);
         return 1;
     }
@@ -420,7 +457,7 @@ static unsigned int sys_exec(const char *cmd, unsigned int len)
     if (str_eq(cmd, "ver", len)) {
         static const char s[] =
             "\n" KH_PRODUCT_CJK " " KH_PRODUCT_ASCII " " KH_VERSION
-            " - Build 020 - ring3 shell + NGFS + respawn + audit + IPC + heap + shm + selftest\n";
+            " - Build 021 - ring3 shell + NGFS + respawn + audit + IPC + heap + shm + selftest + sleep\n";
         kprint(s, sizeof(s) - 1);
         return 1;
     }
@@ -434,6 +471,29 @@ static unsigned int sys_exec(const char *cmd, unsigned int len)
     if (str_eq(cmd, "mem", len)) { cmd_mem(); return 1; }
     if (str_eq(cmd, "shm", len)) { cmd_shm(); return 1; }
     if (str_eq(cmd, "selftest", len)) { cmd_selftest(); return 1; }
+    /* Build 021: `sleep <ms>` — decimal argument, capped by SYS_SLEEP. */
+    if (len >= 6 && cmd[0]=='s' && cmd[1]=='l' && cmd[2]=='e' &&
+        cmd[3]=='e' && cmd[4]=='p' && cmd[5]==' ') {
+        unsigned int ms = 0;
+        for (unsigned int i = 6; i < len; i++) {
+            if (cmd[i] < '0' || cmd[i] > '9') { ms = 0; break; }
+            if (ms > 500) { ms = 6000; break; }     /* overflow guard */
+            ms = ms * 10 + (unsigned int)(cmd[i] - '0');
+        }
+        if (ms > 0 && ms <= 5000) {
+            kprint("\nsleep ", 7);
+            print_uint(ms);
+            kprint("ms ...", 6);
+            /* NOTE: timer_ticks is frozen here — int 0x80 gates clear IF,
+             * so no IRQ0 fires during the syscall.  Don't print an elapsed
+             * value from it; verify the pause with an external wall clock. */
+            sys_sleep_ms(ms);
+            kprint(" done\n", 6);
+        } else {
+            kprint("\nUsage: sleep <ms> (1..5000)\n", 29);
+        }
+        return 1;
+    }
     if (str_eq(cmd, "stats", len)) { cmd_stats(); return 1; }
     /* Build 017: `say <text>` posts a message to the IPC slot.  cmd points at
      * the shell's validated user line; strip the "say " prefix. */
@@ -658,6 +718,13 @@ unsigned int syscall_dispatch(unsigned int num, unsigned int a,
     case SYS_BRK:
         /* EBX = newbrk (0 = query).  process_brk operates on THIS pid. */
         return process_brk(process_current_pid() - 1, a);
+
+    case SYS_SLEEP:
+        /* EBX = milliseconds.  Cap at 5000 to avoid a runaway busy-loop. */
+        if (a == 0) return 0;
+        if (a > 5000) return SYS_EINVAL;
+        sys_sleep_ms(a);
+        return a;
 
     case SYS_EXIT:
         /* The assembly stub handles the actual ring3->ring0 return.

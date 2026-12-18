@@ -205,7 +205,9 @@ def main():
         # （0xe 就是正常的 #PF），不能拿它判 triple fault。
         n_df = len(re.findall(r'Triple fault|CPU Reset', log))
         n_dfvec = len(re.findall(r'v=08 ', log))
-        check('isolation: 用户态 #PF 恰好 1 次（死进程不复生）', n_pf == 1, 'v=0e=%d' % n_pf)
+        # Build 014 起死进程会被延迟安全重生：只 fault 一次（重生后跑正常
+        # 代码，不再 #PF）。旧文案"死进程不复生"已过时，这里如实反映自愈。
+        check('isolation: 用户态 #PF 恰好 1 次（崩溃进程自愈后无二次 fault）', n_pf == 1, 'v=0e=%d' % n_pf)
         check('isolation: 无 #GP（iret 帧没错位）', n_gp == 0, 'v=0d=%d' % n_gp)
         check('isolation: 无 triple fault / CPU reset', n_df == 0, 'hits=%d' % n_df)
         check('isolation: 无 #DF（vector 8）', n_dfvec == 0, 'v=08=%d' % n_dfvec)

@@ -25,9 +25,9 @@ kuiheng
 
 厂牌名不会作为产品名出现 —— 不在 `uname` 里，不在 repo 名里，也不在引导页的产品行上。
 
-[![Build 020](docs/build-020-screenshot.png)](docs/build-020-screenshot.png)
+[![Build 021](docs/build-021-screenshot.png)](docs/build-021-screenshot.png)
 
-*Build 020 在 QEMU 中运行——`selftest` 逐一验证 7 个已交付子系统（PMM、堆、NGFS、IPC、brk、共享内存、调度），无副作用：7 passed, 0 failed。*
+*Build 021 在 QEMU 中运行——毫秒级 `sleep` 系统调用（PIT ch2 忙等）+ `selftest` 健康检查；顺带修正了过时的 CI 断言文案以反映崩溃自愈。*
 
 
 ### 仓库名与 sysname
@@ -66,6 +66,7 @@ kuiheng
 - [x] 用户态堆——`SYS_BRK` 按需映射物理页、ring3 bump allocator、`mem` 观察器
 - [x] 共享内存——同一物理页映射到所有进程的 0xB0000、零拷贝 IPC
 - [x] 集成自检——`selftest` 逐一验证 7 个子系统、无副作用
+- [x] 毫秒休眠——`SYS_SLEEP` / `sleep <ms>`（PIT ch2 忙等）
 - [x] 可编程引导页——release 启动页在 VGA mode 13h 下按字形记录绘制
 - [x] 文本模式中文兜底——夔衡 16×16 双格字形烧进 VGA 字库
 - [x] UEFI 引导——PE32+ EFI 应用 `BOOTX64.EFI` + GOP 帧缓冲输出，纯 UEFI 固件不需要 CSM（Build 13）
@@ -323,6 +324,15 @@ kernel_entry.asm (32 位) -> kernel.c
   │    轮转调度计数。所有副作用都撤销。
   │  - 打印每项 [PASS]/[FAIL] + 总计；本 build 的自检在开发时就抓出过
   │    一个过严的页数断言。
+  │
+  │  Build 021 毫秒休眠：
+  │  - SYS_SLEEP(ms) 用 PIT ch2 忙等（1..5000ms 上限）。syscall.c 里自带
+  │    一份私有 PIT-ch2 助手——刻意不复用 kernel.c 的引导页延时，那段
+  │    的显存 sha256 被 CI 锁定，改动会引发回归。
+  │  - int 0x80 中断门清 IF，syscall 期间 IRQ0 不触发：timer_ticks 冻结、
+  │    调度在休眠期间挂起（忙等的代价）。
+  │  - 审计表 16→32（SYS_SLEEP=15 填满了旧表）。
+  │  - 修正过时的 CI 文案"死进程不复生"→自愈。
 ```
 
 ## 仓库结构
@@ -405,12 +415,19 @@ kuiheng-kernel/
 | 018 | 2026-12-17 | 用户态堆——`SYS_BRK` 按需映射物理页到每进程页表、ring3 bump allocator、`mem` 观察器 |
 | 019 | 2026-12-17 | 共享内存——同一物理页映射到所有进程 0xB0000、双写共享计数、`shm` 观察器 |
 | 020 | 2026-12-17 | 集成自检——`selftest` 验证 PMM/堆/NGFS/IPC/brk/SHM/调度 7 项、无副作用 |
+| 021 | 2026-12-18 | 毫秒休眠——`SYS_SLEEP`（PIT ch2 忙等，1..5000ms）、审计表 16→32、修正过时 CI 文案 |
 
 ### Build 契约
 
 按 [BUILD_POLICY.md](BUILD_POLICY.md)，每个公开 Build 带三行契约：**主题 / 验收 / 已知限制**。
 014 之前的 Build 早于该政策，只在上表简记。从 014 起完整契约如下；
 `tools/ci/check-build-contract.sh` 会校验这三行。
+
+#### Build 021 — 毫秒休眠
+- **主题**：`SYS_SLEEP` 提供毫秒级休眠（PIT ch2 忙等），shell 用 `sleep <ms>` 演示；审计表扩容；修正过时 CI 文案。
+- **验收**：`make` → `sleep 300` 显示 `sleep 300ms ... done`；固定 2.5 秒抓屏对比 `sleep 300`（sw≈105）vs `sleep 3000`（sw≈1），证明时长与参数成正比；两遍 sha256 一致。
+- **已知限制**：忙等占 CPU 且 int 0x80 清 IF 使调度冻结、无唤醒中断、精度受 PIT 分辨率(~1ms)限制。
+- **不包含**：非阻塞定时器、定时器链表、睡眠队列（需可唤醒中断）。
 
 #### Build 020 — 集成自检
 - **主题**：`selftest` 逐一验证 7 个已交付子系统——PMM / 堆 / NGFS / IPC / brk / SHM / 调度，无副作用。
