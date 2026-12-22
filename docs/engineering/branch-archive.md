@@ -18,12 +18,16 @@
 
 ## 二、已归档分支（2026-12-22）
 
+> 汇总原则：同一批次内**所有**待删分支（含刚合并的 PR 源分支）都先取证、再打 tag、登记入表，最后统一删除。
+
 | 分支 | head commit | 归档 tag | 对应 PR | 与 master 的差异 | 处置 |
 | --- | --- | --- | --- | --- | --- |
 | `docs/governance-stage1` | `7207df6dd865c680838c26616736bd4f384e514a` | `archive/docs-governance-stage1` | #2（已合并） | 独有文件 0；`CONTRIBUTING.md` 为旧版，master 已是更新版本 | 删除 |
 | `chore/governance-stage2` | `2d1b7e8362ebbf1b28454ce47754af2b0b106ec8` | `archive/chore-governance-stage2` | #3（已合并） | 独有文件 0；与 master 内容一致 | 删除 |
 | `docs/governance-stage3` | `cd9e1953f6b636d9ee7fcac0dc5f60d6db400561` | `archive/docs-governance-stage3` | #4（已合并） | 独有文件 0；与 master 内容一致 | 删除 |
 | `build013-0001-0012` | `393dc732ada8fc82bb87e42b1ed7e8c37bf1a09a` | `archive/build013-0001-0012` | #1（已合并） | 独有文件 1：`.github/workflows/kuiheng-build013.yml`（已被 `kuiheng-build013-uefi.yml` 取代）；另有 18 个文件为旧版（`.gitignore`、`Makefile`、`src/boot.asm` 等） | 删除 |
+| `chore/build-contract-source` | `72451d5305bd6c8adc88609f81e88053bfb9d399` | `archive/chore-build-contract-source` | #5（已合并） | 独有文件 0；Build 契约源迁移内容已全部进入 master | 删除 |
+| `docs/branch-archive` | `8f0d8db402f09f3da007a26f9eacaf9f4c21795c` | `archive/docs-branch-archive` | #6（已合并） | 独有文件 0；本归档文档正文已进入 master | 删除 |
 
 比对方法：对每个分支逐文件取 blob SHA，与 `master` 同路径 blob SHA 比较，「独有」= 仅分支存在，「不同」= 同路径但内容不同。
 四个分支的独有内容均无 master 未覆盖的部分：三个治理分支的产物已在 PR #2/#3/#4 squash 合并进 master；
