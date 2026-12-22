@@ -1,0 +1,72 @@
+# 夔衡 Kuiheng — Build 记录（机读契约区）
+
+> 本文件是 **Build 契约的唯一机读事实源**。规则定义见 [BUILD_POLICY.md](BUILD_POLICY.md)，
+> 人类可读的 Build 总表见 [README.md](README.md) 的 Build Log 表。
+
+## 一、本文件的角色
+
+- `scripts/check-changeset.sh` 的 `CONTRACT_FILE` 指向本文件：PR 声明 `Build NNN` 时，必须在本文件找到对应的 `#### Build NNN` 块，且块内三行齐全。
+- `tools/ci/check-build-contract.sh` 扫描本文件，检查每个 `#### Build NNN` 块是否含 `**主题**` / `**验收**` / `**已知限制**` 三行。
+- README 只保留 Build 总表（编号 / 日期 / 一句话摘要）与指向本文件的链接，不再重复存放契约块，避免两份日志各自漂移。
+
+## 二、块格式（硬要求）
+
+```text
+#### Build NNN — <中英文主题>
+- **主题**：一句话说清这个 Build 闭合了什么。
+- **验收**：可直接复制运行的命令 + 预期结果。
+- **已知限制**：未测 / 不支持 / 有意不做的事。
+- **不包含**：（可选）显式划走下一步主题，防止大改夹带。
+```
+
+标题必须是四级标题 `#### Build ` + **三位数字**，分支与主分支一致；三行缺任意一行即视为契约残缺，门禁阻断。
+
+## 三、Build 契约块
+
+#### Build 021 — 毫秒休眠 / Millisecond sleep
+- **主题**：`SYS_SLEEP` 提供毫秒级休眠（PIT ch2 忙等），shell 用 `sleep <ms>` 演示；审计表扩容；修正过时的 CI 文案。
+- **验收**：`make` → `sleep 300` 显示 `sleep 300ms ... done`；固定 2.5 秒抓屏对比 `sleep 300`（sw≈105）vs `sleep 3000`（sw≈1），证明时长与参数成正比；两遍 sha256 一致。
+- **已知限制**：忙等占 CPU 且 int 0x80 清 IF 使调度冻结、无唤醒中断、精度受 PIT 分辨率(~1ms)限制。
+- **不包含**：非阻塞定时器、定时器链表、睡眠队列（需可唤醒中断）。
+
+#### Build 020 — 集成自检 / Integrated self-test
+- **主题**：`selftest` 逐一验证 7 个已交付子系统——PMM / heap / NGFS / IPC / brk / SHM / 调度，无副作用。
+- **验收**：`make` → `selftest` → 7 项全 `[PASS]`、`RESULT: 7 passed, 0 failed`；自检后 shell 与调度继续正常。
+- **已知限制**：只测已实现子系统、无压力/并发测试、单跑一次无历史记录。
+- **不包含**：性能基准、真机硬件检测、原子自旋锁（单核抢占下会死锁，未实现）。
+
+#### Build 019 — 共享内存 / Shared memory
+- **主题**：两个 ring3 进程把 SAME 物理页映射到各自的 0xB0000，零拷贝交换数据——与消息槽形成 IPC 两件套。
+- **验收**：`make` → `shm` → `shell[S]=S  bg[B]=B  shared_counter=<n>`，计数持续增长；两遍构建 sha256 一致。
+- **已知限制**：单页 4KB、无硬件同步原语、共享页跨 respawn 保留、掉电丢失。
+- **不包含**：消息队列、信号量、共享页权限控制。
+
+#### Build 018 — 用户态堆 / User heap
+- **主题**：ring3 进程拥有按需增长的用户堆——`SYS_BRK` 真正映射物理页，用户态 bump allocator 申请内存写入读回。
+- **验收**：`make` → 开机见 `malloc test: HELLO`；`mem` → proc1 `brk=0xA0010 pages=1/16 used=16B`、proc2 堆独立为 0；两遍构建 sha256 一致。
+- **已知限制**：单段堆、bump 无 free 碎片整理、上限 64KB、掉电丢失。
+- **不包含**：slab/伙伴分配器、多线程堆、共享内存。
+
+#### Build 017 — 进程间通信 / Inter-process communication
+- **主题**：两个 ring3 进程通过内核单消息槽交换文本——shell 用 `say` 发，后台进程收并打印。
+- **验收**：`make` → shell 输入 `say hello from shell via IPC` → 见 `[IPC] posted:` 回显、后台进程打印同一消息；`sw=` 均衡、`rs=` 稳定。
+- **已知限制**：单消息槽、无队列、无阻塞/同步、掉电丢失；消息上限 64 字节。
+- **不包含**：共享内存 IPC、信号量、跨进程同步原语。
+
+#### Build 016 — 引导页节奏 / Boot banner cadence
+- **主题**：发布版在 `nightglean presents` 后停一拍（350ms）再出产品名——时间留白，不是空行。
+- **验收**：`make BANNER=release` → 串口 presents→产品行 ≈350ms；`make BANNER=release FAST_BOOT=1` → <5ms；两遍构建 sha256 一致。
+- **已知限制**：截图无法体现延时；真机未测。
+- **不包含**：调度器重构（留后续主题）。
+
+#### Build 015 — 系统可观测性 / Observability
+- **主题**：内核暴露内部状态——进程表、运行时长、syscall 审计计数。
+- **验收**：`make` → shell 输入 `ps` / `uptime` / `stats`，见进程表、秒数、PRINT/GETC/PUTC/EXEC 计数。
+- **已知限制**：计数仅自开机累计，掉电清零；无历史趋势。
+- **不包含**：进程级 CPU 时间统计。
+
+#### Build 014 — 进程自愈重生 / Process auto-respawn
+- **主题**：ring3 进程崩溃后被隔离、延迟安全重生、恢复调度——系统自愈。
+- **验收**：`make` → shell 输入 `killbg` → 状态行 `rs=1`，后台计数从零重新增长，shell 存活。
+- **已知限制**：重生_RESET 复用同一内核栈槽位；多进程同时崩溃未覆盖。
+- **不包含**：用户态主动退出/回收（无 SYS_EXIT 生命周期）。

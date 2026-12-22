@@ -15,10 +15,10 @@ set -uo pipefail
 BASE_REF="${1:-origin/master}"
 HEAD_REF="${2:-HEAD}"
 
-GOV_PREFIXES=("docs/" ".github/" "scripts/" "BUILD_POLICY.md" "README.md" "README.zh-CN.md" "CONTRIBUTING.md" "GOVERNANCE.md")
+GOV_PREFIXES=("docs/" ".github/" "scripts/" "BUILD_POLICY.md" "BUILD_LOG.md" "README.md" "README.zh-CN.md" "CONTRIBUTING.md" "GOVERNANCE.md")
 G3_PATHS=("src/syscall.h" "src/linker.ld" "uefi/link.ld" "src/bootinfo.h" "Makefile")
 CODE_PREFIXES=("src/" "uefi/" "tools/")
-CONTRACT_FILE="README.md"
+CONTRACT_FILE="BUILD_LOG.md"
 
 say()  { printf '%s\n' "$*"; }
 head1() { printf '\n== %s ==\n' "$*"; }
@@ -106,7 +106,7 @@ if [ "${CODE_HIT}" -gt 0 ]; then
     if [ -n "${BUILD_NO}" ]; then
       say "通过：PR 描述含 Build 号 Build ${BUILD_NO}。"
 
-      # ---- 1b. 与 README Build 契约块交叉校验（不靠描述文本单独成立）----
+      # ---- 1b. 与 BUILD_LOG.md Build 契约块交叉校验（不靠描述文本单独成立）----
       head1 "Build 契约交叉校验（${CONTRACT_FILE}）"
       if [ ! -f "${CONTRACT_FILE}" ]; then
         say "阻断：缺少 ${CONTRACT_FILE}，无法核对 Build 契约块。"
@@ -119,7 +119,7 @@ if [ "${CODE_HIT}" -gt 0 ]; then
         else
           say "      本次也未改动 ${CONTRACT_FILE}：Build 记录必须与代码同 PR 落地。"
         fi
-        say "      依据：BUILD_POLICY.md 第六节「Build 记录模板」，README/状态清单需写明做了什么、没做什么、已知限制。"
+        say "      依据：BUILD_POLICY.md 第六节「Build 记录模板」，BUILD_LOG.md 需写明做了什么、没做什么、已知限制。"
         FAIL=1
       else
         CONTRACT_LINES="$(awk -v n="${BUILD_NO}" '
