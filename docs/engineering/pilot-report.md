@@ -59,6 +59,15 @@
 
 配置后实测返回 `required_status_checks`：`strict: true, contexts: ["change policy gate"]`。此后 `master` 上的 PR 必须该 context 为 success 才能合并，且分支需与 `master` 保持同步（strict）。
 
+**实测到的状态迁移**（本 PR）：
+
+| 时刻 | PR #4 `mergeable_state` | 说明 |
+|---|---|---|
+| 创建后、check 未完成 | `blocked` | 配置 protection 之前，PR #2 / #3 的 check 结果只是提示，不会让 PR 进入 blocked |
+| `change policy gate` success 后 | `clean` | run [50969843276](https://github.com/wang-sunyang/kuiheng-kernel/actions/runs/50969843276)，0 annotation |
+
+`blocked → clean` 这一跳就是"门禁真的生效了"的直接证据：不是 workflow 存在，而是 PR 被它挡住了。
+
 ## 4. 踩坑与修正
 
 | # | 现象 | 根因 | 处理 |
@@ -120,8 +129,8 @@
 ## 9. 复现方式
 
 ```bash
-# 分支保护现状
-curl -s -H "Authorization: Bearer <token>" \
+# 分支保护现状（token 走环境变量，勿写进命令历史）
+curl -s -H "Authorization: Bearer $GH_TOKEN" \
   https://api.github.com/repos/wang-sunyang/kuiheng-kernel/branches/master/protection
 
 # 门禁在本地复现（需 git 环境；三个脚本签名统一为 [base-ref] [head-ref]，
