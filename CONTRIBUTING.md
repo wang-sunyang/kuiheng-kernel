@@ -65,3 +65,49 @@ python3 tools/verify/boot_verify.py
 - 凭据、私钥、内网地址、个人可定位信息。
 - 生成头文件的手工修改（`src/fbcon_glyphs.h`、`src/gfxfont.c`、`src/txtfont_glyphs.h` 应改生成脚本后重新生成）。
 - 未闭合主题的实验性大改（放分支或 `BUILD_POLICY.md` 允许的 hotfix 路径之外一律不发）。
+
+## 七、门禁执行细节（Gate enforcement）
+
+本节说明门禁**怎么执行**、失败意味着什么。规则的阻断效力以 [`docs/engineering/change-policy.md`](docs/engineering/change-policy.md) 第三节为准，本节不新增规则。
+
+### 7.1 自动门禁（CI）
+
+`.github/workflows/change-policy.yml` 在每次 `pull_request`（任意 base 分支，含 stacked PR 与 release 分支）上运行，job 名为 `change policy gate`。脚本按 `github.base_ref` 动态取基线，不硬编码 `master`：
+
+| 检查 | 脚本 | 阻断 | 失败含义 |
+|---|---|---|---|
+| 分级 / Build 号 / ADR / Build 契约 | `scripts/check-changeset.sh` | 是 | 触及 `src/**`、`uefi/**`、`tools/**` 但 PR 未给出 Build 号或 `no-build: <理由>`；触及 G3 路径但未附 ADR；或 PR 声明的 `Build NNN` 在 `README.md` 中没有对应 `#### Build NNN` 契约块，或该块缺少 `主题` / `验收` / `已知限制` 任一行 |
+| 系统调用 ABI 差异 | `scripts/api-diff.sh` | 是 | `src/syscall.h` 的 `SYS_*` 被删除、改号或编号复用，且未附 ADR |
+| PR 体积软阈值 | `scripts/pr-size-check.sh` | 否（永不阻断） | 仅提示超出 400 行 / 10 文件 / 2 模块 |
+
+本地复现：
+
+```bash
+git fetch origin master
+PR_BODY="$(gh pr view --json body -q .body)" bash scripts/check-changeset.sh origin/master HEAD
+bash scripts/api-diff.sh origin/master HEAD
+bash scripts/pr-size-check.sh origin/master HEAD
+```
+
+### 7.2 Build 契约交叉校验
+
+PR 描述里的 `Build NNN` 只是声明，单凭文本不构成契约。`scripts/check-changeset.sh` 会把它与 `README.md` 的 Build 契约块交叉校验：
+
+- `README.md` 必须存在 `#### Build NNN — <主题>` 标题，且该块内含 `- **主题**：`、`- **验收**：`、`- **已知限制**：` 三行；
+- 缺块或缺行即阻断，提示依据 `BUILD_POLICY.md` 第六节「Build 记录模板」；
+- 因此改描述改不掉判定结果：想让门禁变绿，只能把契约块补进同一个 PR，不能在描述里改口径绕过；
+- `no-build: <理由>` 分支不做交叉校验，但仍需维护者确认。
+
+### 7.3 不在 CI 里的门禁
+
+构建、可重现、QEMU 启动、键盘对照、真机验证**不在**本工作流内执行，它们由 `tools/ci/repro_debian12.sh`、`tools/verify/*.py` 与 `docs/REAL-HARDWARE-VERIFICATION.md` 承担，需在 PR 的门禁表中如实填写结果。本工作流全绿**不等于**代码可发布。
+
+### 7.4 失败怎么办
+
+- 门禁因本次改动变红：修改动，不改门禁。修改 `scripts/**` 或 `.github/workflows/**` 以让检查通过，属于 `change-policy.md` 的 G0 独立 PR，不得混在被检查的改动里。
+- 门禁因环境问题变红（网络、runner）：可重跑；同一检查重跑超过两次仍未通过，必须停下来在 PR 中写明原因。
+- 不得使用 `--no-verify`、不得注释失败用例、不得放宽断言、不得把「未运行」写成「通过」。
+
+### 7.5 分支保护
+
+`master` 是否把 `change policy gate` 设为 required check 由维护者在仓库设置中确认。workflow 文件存在不等于门禁生效；分支保护未配置时，本工作流的结果仅作提示，不构成合并阻断。
