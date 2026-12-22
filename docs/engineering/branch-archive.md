@@ -1,0 +1,46 @@
+# 分支归档记录
+
+> 依据 [BUILD_POLICY.md](../../BUILD_POLICY.md) 与 [change-policy.md](change-policy.md)：
+> 已合并或已废弃的功能分支不长期留在远端，但删除前必须先固化可追溯锚点。
+> 本文件是这些锚点的登记处——**先打归档 tag、再删分支**，任何删除都不得早于本表落地。
+
+## 一、锚点规则
+
+| 项 | 约定 |
+| --- | --- |
+| tag 命名 | `archive/<分支名>`，分支名中的 `/` 替换为 `-` |
+| tag 类型 | 轻量 tag（lightweight），直接指向删除前的分支 head commit |
+| 保留期 | 不主动删除；如需清理须另起 ADR 说明理由 |
+| 内容留档 | 分支独有文件与内容差异记录在本表「与 master 的差异」列，正文不再复制 |
+
+删除分支不会删除已合并的 commit，也不影响 tag；tag 本身是唯一能保证该 head 不被 GC 回收的手段，
+因此**打 tag 是删分支的前置条件**，顺序不可颠倒。
+
+## 二、已归档分支（2026-12-22）
+
+| 分支 | head commit | 归档 tag | 对应 PR | 与 master 的差异 | 处置 |
+| --- | --- | --- | --- | --- | --- |
+| `docs/governance-stage1` | `7207df6dd865c680838c26616736bd4f384e514a` | `archive/docs-governance-stage1` | #2（已合并） | 独有文件 0；`CONTRIBUTING.md` 为旧版，master 已是更新版本 | 删除 |
+| `chore/governance-stage2` | `2d1b7e8362ebbf1b28454ce47754af2b0b106ec8` | `archive/chore-governance-stage2` | #3（已合并） | 独有文件 0；与 master 内容一致 | 删除 |
+| `docs/governance-stage3` | `cd9e1953f6b636d9ee7fcac0dc5f60d6db400561` | `archive/docs-governance-stage3` | #4（已合并） | 独有文件 0；与 master 内容一致 | 删除 |
+| `build013-0001-0012` | `393dc732ada8fc82bb87e42b1ed7e8c37bf1a09a` | `archive/build013-0001-0012` | #1（已合并） | 独有文件 1：`.github/workflows/kuiheng-build013.yml`（已被 `kuiheng-build013-uefi.yml` 取代）；另有 18 个文件为旧版（`.gitignore`、`Makefile`、`src/boot.asm` 等） | 删除 |
+
+比对方法：对每个分支逐文件取 blob SHA，与 `master` 同路径 blob SHA 比较，「独有」= 仅分支存在，「不同」= 同路径但内容不同。
+四个分支的独有内容均无 master 未覆盖的部分：三个治理分支的产物已在 PR #2/#3/#4 squash 合并进 master；
+`build013-0001-0012` 的历史补丁由 `kuiheng-build013-legacy-replay.yml`（只挂 `workflow_dispatch`）负责重放验证，
+其 legacy workflow 不再参与主线构建。
+
+## 三、归档后的预期状态
+
+- 远端仅保留 `master` 一条长期分支，外加 PR 期间的临时分支。
+- 归档 tag 可在任意时刻取回完整历史：
+  `git fetch --tags && git switch --detach archive/docs-governance-stage1`。
+- 复核入口：`GET /repos/wang-sunyang/kuiheng-kernel/branches` 应只剩 `master`；
+  `GET /repos/wang-sunyang/kuiheng-kernel/tags` 应含上述四个 `archive/*`。
+
+## 四、新增归档时的写法
+
+1. 记录分支名、head commit（40 位全 SHA）、tag 名、对应 PR 号、与 master 的差异结论、处置动作；
+2. 先建 tag，`GET /git/ref/tags/<tag>` 回读确认指向正确 commit；
+3. 再删分支，删后回读 `GET /git/ref/heads/<branch>` 应返回 404，且 tag 仍在；
+4. 本表按日期倒序追加，不覆盖历史条目。
