@@ -27,9 +27,12 @@ pass() { echo "PASS  $*"; }
 fail() { echo "FAIL  $*"; FAILED=1; }
 
 # ── 1. Build 契约三行 ────────────────────────────────────────
-# 从 "### Build Contracts" 起，每个 "#### Build NNN" 块必须含
+# 契约块唯一事实源：BUILD_LOG.md（可用 BUILD_LOG_FILE 覆盖，便于本地调试）。
+# 每个 "#### Build NNN" 块必须含
 # - **主题** / - **验收** / - **已知限制** 三行。
-echo "== Build 契约三行 =="
+LOG_FILE="${BUILD_LOG_FILE:-BUILD_LOG.md}"
+echo "== Build 契约三行（${LOG_FILE}） =="
+[ -f "${LOG_FILE}" ] || fail "${LOG_FILE} 不存在（Build 契约事实源缺失）"
 contract_issues=$(awk '
   /^#### Build [0-9]/ {
     if (num != "") check();
@@ -44,11 +47,11 @@ contract_issues=$(awk '
     if (!ver)   print "验收 " num;
     if (!lim)   print "已知限制 " num;
   }
-' README.md)
+' "${LOG_FILE}")
 if [ -n "$contract_issues" ]; then
   while read -r kind n; do fail "Build $n 缺 '$kind' 行"; done <<< "$contract_issues"
 else
-  pass "README Build 契约块三行齐全"
+  pass "${LOG_FILE} Build 契约块三行齐全"
 fi
 
 # ── 2. 命名层一致 ────────────────────────────────────────────
