@@ -1,0 +1,77 @@
+name: change policy gate
+
+# 依据 docs/engineering/change-policy.md 第三节「门禁清单」。
+# 本工作流只新增，不修改既有的 kuiheng-build013-uefi.yml 与 kuiheng-build013-legacy-replay.yml。
+# 仅做静态策略检查（不构建、不启动 QEMU），因此可在每次 PR 上跑完。
+
+# 刻意不加 branches 过滤：任何 base 分支的 PR 都跑（含 stacked PR 与 release 分支），
+# 脚本按 github.base_ref 动态取基线，不硬编码 master。
+on:
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: change-policy-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  change-policy:
+    name: change policy gate
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - name: Checkout
+        # 钉 40 位 commit SHA（v5.1.0），与 kuiheng-build013-uefi.yml 惯例一致；升级须人工改 SHA，不回退浮动 tag。
+        uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09  # v5.1.0
+        with:
+          fetch-depth: 0
+
+      - name: Fetch base ref
+        if: github.event_name == 'pull_request'
+        env:
+          BASE_REF: ${{ github.base_ref }}
+        run: |
+          set -euo pipefail
+          git fetch --no-tags origin "+refs/heads/${BASE_REF}:refs/remotes/origin/${BASE_REF}"
+          git rev-parse --verify "refs/remotes/origin/${BASE_REF}"
+
+      - name: Change policy (分级 / Build 号 / ADR / Build 契约)
+        env:
+          BASE_REF: ${{ github.base_ref }}
+          PR_BODY: ${{ github.event.pull_request.body }}
+        run: |
+          set -euo pipefail
+          BASE="origin/${BASE_REF:-master}"
+          [ "${GITHUB_EVENT_NAME}" = "pull_request" ] || BASE="HEAD~1"
+          bash scripts/check-changeset.sh "${BASE}" HEAD
+
+      - name: System call ABI diff
+        env:
+          BASE_REF: ${{ github.base_ref }}
+        run: |
+          set -euo pipefail
+          BASE="origin/${BASE_REF:-master}"
+          [ "${GITHUB_EVENT_NAME}" = "pull_request" ] || BASE="HEAD~1"
+          bash scripts/api-diff.sh "${BASE}" HEAD
+
+      - name: PR size (soft thresholds, never blocks)
+        env:
+          BASE_REF: ${{ github.base_ref }}
+        run: |
+          set -euo pipefail
+          BASE="origin/${BASE_REF:-master}"
+          [ "${GITHUB_EVENT_NAME}" = "pull_request" ] || BASE="HEAD~1"
+          bash scripts/pr-size-check.sh "${BASE}" HEAD
+
+      - name: Summary
+        if: always()
+        run: |
+          {
+            echo "### change policy gate"
+            echo ""
+            echo "分级与门禁定义：\`docs/engineering/change-policy.md\`"
+            echo "本工作流只做静态策略检查，不替代构建、启动与真机验证。"
+          } >> "${GITHUB_STEP_SUMMARY}"
