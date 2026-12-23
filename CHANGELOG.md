@@ -74,7 +74,7 @@
 
 - 移除 README 内重复维护的契约块（改为 `BUILD_LOG.md` 单一事实源），避免两处漂移。
 
-### Build 归并表（001–021）
+### Build 归并表（001–022）
 
 | Build | 日期 | 里程碑 |
 | --- | --- | --- |
@@ -99,6 +99,15 @@
 | 019 | 2026-12-17 | 共享内存：单一物理页映射到所有进程的 `0xB0000` |
 | 020 | 2026-12-17 | 集成自检：`selftest` 覆盖 PMM/堆/NGFS/IPC/brk/SHM/调度 |
 | 021 | 2026-12-18 | 毫秒休眠 `SYS_SLEEP`（1–5000ms），审计槽 16→32 |
+| 022 | 2026-12-23 | 地址空间隔离可验证切片——`iso` 打印两进程 CR3/PDE0 页表/私有页物理页并做可复原跨空间写，`selftest` 增至 8 项；ADR-0003 说明 Makefile 机械命中 G3、实质 G2 |
+
+### [Unreleased]
+
+#### 新增
+
+- Build 022 — 地址空间隔离可验证切片：新增 `iso` 命令与 `src/isolation.c/.h`，逐项核对两个进程的
+  CR3、PDE0 页表、私有页物理页，并以共享页 `0xB0000` 同物理页作对照；`selftest` 从 7 项增至 8 项。
+  纯只读探针，不改变 `int 0x80` ABI、镜像与内存布局、引导协议或工具链版本（证据链见 ADR-0003）。
 
 ### 已知限制（截至 1.0.0）
 
@@ -113,7 +122,12 @@
 
 ### [Unreleased]
 
-Nothing yet.
+#### Added
+
+- Build 022 — verifiable address-space isolation slice: new `iso` command plus `src/isolation.c/.h`
+  checking both processes' CR3, PDE0 tables and private-page physical frames, with the shared
+  `0xB0000` frame as a control; `selftest` grows from 7 to 8 checks. Read-only probe — no change to
+  the `int 0x80` ABI, image or memory layout, boot protocol or toolchain (evidence in ADR-0003).
 
 ### [1.0.0] - 2026-12-23
 
@@ -163,7 +177,7 @@ checkable and revertible.
 
 - Duplicate contract blocks inside `README.md` (single source is now `BUILD_LOG.md`).
 
-### Build roll-up (001–021)
+### Build roll-up (001–022)
 
 | Build | Date | Milestone |
 | --- | --- | --- |
@@ -188,6 +202,7 @@ checkable and revertible.
 | 019 | 2026-12-17 | Shared memory: one physical page at `0xB0000` in every process |
 | 020 | 2026-12-17 | Integrated `selftest`: PMM/heap/NGFS/IPC/brk/SHM/scheduler |
 | 021 | 2026-12-18 | Millisecond sleep `SYS_SLEEP` (1–5000 ms), audit slots 16→32 |
+| 022 | 2026-12-23 | Address-space isolation slice — `iso` walks both CR3s / PDE0 tables / private vs. shared frames with a restored cross-space write; `selftest` 8 checks; ADR-0003 records the mechanical `Makefile` G3 hit as substantive G2 |
 
 ### Known limitations (as of 1.0.0)
 

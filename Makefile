@@ -37,6 +37,7 @@ GFX_O      := $(BUILD)/gfx.o
 GFXFONT_O  := $(BUILD)/gfxfont.o
 TXTFONT_O  := $(BUILD)/txtfont.o
 FBCON_O    := $(BUILD)/fbcon.o
+ISOLATION_O:= $(BUILD)/isolation.o
 KERNEL_ELF := $(BUILD)/kernel.elf
 KERNEL_BIN := $(BUILD)/kernel.bin
 IMG        := $(BUILD)/kuiheng.img
@@ -81,8 +82,10 @@ LDFLAGS := -m elf_i386 -T src/linker.ld --nostdlib -no-pie
 # 注意：gfx*.o 追加在最后，绝不插到中间——.text 里 ring3 用户代码的
 # 地址（0x10300）与用户字符串页依赖已有 OBJS 顺序，插队会再次把它挤出
 # 用户可执行页。0007 只加这两个只读对象。
+# Build 022：isolation.o 追加在 gfx* 之后（纯函数 + 页表只读漫游，无
+# 新增 .usertext/.userdata 内容），不改变 ring3 代码地址。
 OBJS   := $(ENTRY_O) $(INTR_O) $(SYSCALL_O) $(KERNEL_O) $(PMM_O) $(HEAP_O) $(SCHED_O) $(FS_O) $(GDT_O) $(PROCESS_O) $(KBD_O) $(SYSCALL_C_O) \
-          $(GFX_O) $(GFXFONT_O) $(TXTFONT_O) $(FBCON_O)
+          $(GFX_O) $(GFXFONT_O) $(TXTFONT_O) $(FBCON_O) $(ISOLATION_O)
 
 .PHONY: all run clean release run-release uefi esp run-uefi
 
@@ -223,6 +226,11 @@ $(TXTFONT_O): src/txtfont.c src/txtfont.h src/txtfont_glyphs.h | $(BUILD)
 $(FBCON_O): src/fbcon.c src/fbcon.h src/fbcon_glyphs.h src/bootinfo.h src/txtfont_glyphs.h | $(BUILD)
 	$(CC) $(CFLAGS) -c $< -o $@
 	@echo "[13/13] fbcon.c 已编译"
+
+# Build 022：地址空间隔离验证。同样排在最后，只读页表、不新增用户段内容。
+$(ISOLATION_O): src/isolation.c src/isolation.h src/process.h | $(BUILD)
+	$(CC) $(CFLAGS) -c $< -o $@
+	@echo "[13/13] isolation.c 已编译"
 
 $(KERNEL_ELF): $(OBJS) src/linker.ld
 	$(LD) $(LDFLAGS) -o $@ $(OBJS)

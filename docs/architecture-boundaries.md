@@ -27,6 +27,7 @@
 | 进程 | `process.c/.h` | 独立 CR3 页目录、进程表、自愈重生 | pmm、fs |
 | 系统调用 | `syscall.c/.h`、`syscall_asm.asm` | `int 0x80` 分发、参数校验、ring3 启动 | 全部内核模块 |
 | 文件系统 | `fs.c/.h` | NGFS：64KB 内存盘、超级块 + inode + 位图 | heap |
+| 隔离验证 | `isolation.c/.h` | 只读漫游两套页表、跨空间写探针（写后复原）、`iso` 与 `selftest` 的证据来源；不分配、不建映射 | process、pmm（只读） |
 | 键盘 | `keyboard.c/.h` | IRQ1、scancode set 1 → ASCII 环形缓冲 | sched |
 | 文本输出 | `fbcon.c/.h`、`txtfont.c/.h`、`gfx.c`、`gfxfont.c` | GOP 帧缓冲文本、VGA mode 13h 引导页、16×16 CJK 回退 | 无 |
 | 契约 | `version.h`、`linker.ld`、`bootinfo.h` | 命名层与版本、链接布局（内核 0x10000）、引导数据契约 | 无 |

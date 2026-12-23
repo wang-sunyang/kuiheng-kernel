@@ -70,6 +70,22 @@ void process_heap_info(int idx, struct heap_info *out);
 /* --- Build 019: shared memory page (kernel-side identity view) --- */
 char *process_shm_page(void);
 
+/* --- Build 022: address-space inspection (read-only, 阶段 A1) ---
+ * 只读导出进程地址空间的关键页表事实，供 isolation.c 做隔离验证。
+ * 不改任何映射、不改调度、不分配内存。 */
+struct space_info {
+    unsigned int cr3;             /* 页目录物理地址（即该进程的 CR3 值） */
+    unsigned int pde0_flags;      /* PDE0 原始值（含权限位） */
+    unsigned int pt0;             /* PDE0 指向的页表物理地址 */
+    unsigned int private_vaddr;   /* PROC_PRIVATE_VADDR */
+    unsigned int private_pte;     /* 该 VA 的 PTE 原始值 */
+    unsigned int private_phys;    /* 该 VA 实际落到的物理页 */
+    unsigned int shared_vaddr;    /* USER_SHM_VADDR */
+    unsigned int shared_phys;     /* 该 VA 实际落到的物理页 */
+};
+/* 返回 0 成功；idx 越界或 out 为空返回 -1。 */
+int process_space_info(int idx, struct space_info *out);
+
 /* --- Build 010: preemptive scheduling --- */
 /* Set process_mode and iret into process 0 (never returns). */
 void process_sched_start(void);
