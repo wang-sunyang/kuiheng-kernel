@@ -31,9 +31,9 @@
 
 ### TD-5 PR 上没有 required check
 
-- 现状：现有两个 workflow 的触发为 `push: [master]` 与手动触发，`master` 未设分支保护。
-- 影响：PR 阶段没有强制门禁，只能靠本地手动跑脚本。
-- 收敛条件：`change-policy.yml` 带 `pull_request` 触发并成为 required check。
+- 现状（2026-12-23 复核）：`master` 已启用分支保护（`GET /branches/master` 返回 `protected: true`，要求经 PR 与 strict 状态检查）；`change policy gate`、`kuiheng-build013-uefi`、`kuiheng-build013-legacy-replay` 三个检查均已在 master 上 active。但 required check 明细未能复核——当前凭据读取 protection 详情返回 403 `Resource not accessible by personal access token`，需 Administration 读权限方可确认。
+- 影响：分支保护与状态检查已生效，PR 阶段不再完全依赖本地手动跑脚本；剩余风险是「required check 清单是否覆盖全部三项」缺少可复核证据。
+- 收敛条件：以具备 Administration 读权限的凭据读取 `GET /branches/master/protection`，确认 `required_status_checks.contexts` 覆盖全部门禁，并在本节记录上下文清单。
 
 ### TD-6 生成头文件缺少一致性校验
 
