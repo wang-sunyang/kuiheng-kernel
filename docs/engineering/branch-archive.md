@@ -34,7 +34,22 @@
 按「先打归档 tag 固化 head、再把本表合入 master、最后删除分支」的顺序处置，
 head 的可达性由 `archive/*` 轻量 tag 保证。
 
-## 三、已归档分支（2026-12-22）
+## 三、已归档分支（2026-12-23 第三批）
+
+> 本批为 PR A（`CHANGELOG v1.0.0` + README 构建记录滚动窗口）、PR B（Build 022 地址空间隔离切片）
+> 以及 PR #7 归档锚点补救合并后剩余的 3 条源分支。取证口径同第二节：对每条分支取完整 tree，
+> 与 `master` 逐 blob SHA 比对「仅分支存在 / 同路径内容不同 / 仅 mode 不同」三类。
+
+| 分支 | head commit | 归档 tag | 对应 PR | 与 master 的差异 | 处置 |
+| --- | --- | --- | --- | --- | --- |
+| `docs/archive-anchor-backfill` | `31ad5a0b9d9b5e06180ac0cacfba14dee0ecf269` | `archive/docs-archive-anchor-backfill` | #13（已合并） | 独有文件 0；本表自身改动已由 PR #13 squash 采纳并与 master 逐 blob 一致；其余差异为分叉点旧版（PR #14 前的双语 README、Build 021、001–012 旧表行），属 master 有意替换的历史形态，分支侧无 master 未覆盖的新内容 | 已打 tag，分支待删除 |
+| `docs/changelog-v1-0-0` | `952e3944074a5b4af4fa6de13a2c7e85008fe636` | `archive/docs-changelog-v1-0-0` | #14（已合并） | 独有文件 0；`CHANGELOG.md` 与双语 README 的 PR #14 版已 squash 进 master，master 其后追加 Build 022 内容；分支侧保留 PR #15 之前的旧版，无新内容 | 已打 tag，分支待删除 |
+| `feat/build-022-address-space-isolation` | `ec1fc8b8652dcf4f4cbfbd0d1119c523fb65cd4f` | `archive/feat-build-022-address-space-isolation` | #15（已合并） | 独有文件 0；与 master 逐 blob **完全一致**（120 个 blob，内容差异 0、mode 差异 0），`100755` 四个脚本可执行位一致，squash 后完全收敛 | 已打 tag，分支待删除 |
+
+本批结论：三条分支均**没有 master 未覆盖的独有内容**（其中 Build 022 分支与 master 完全一致），
+三个 `archive/*` 轻量 tag 均已回读确认指向删除前 branch head commit，删除分支不产生内容损失。
+
+## 四、已归档分支（2026-12-22）
 
 > 汇总原则：同一批次内**所有**待删分支（含刚合并的 PR 源分支）都先取证、再打 tag、登记入表，最后统一删除。
 
@@ -52,7 +67,7 @@ head 的可达性由 `archive/*` 轻量 tag 保证。
 `build013-0001-0012` 的历史补丁由 `kuiheng-build013-legacy-replay.yml`（只挂 `workflow_dispatch`）负责重放验证，
 其 legacy workflow 不再参与主线构建。
 
-## 四、归档后的预期状态
+## 五、归档后的预期状态
 
 - 远端仅保留 `master` 一条长期分支，外加 PR 期间的临时分支。
 - 归档 tag 可在任意时刻取回完整历史：
@@ -64,7 +79,7 @@ head 的可达性由 `archive/*` 轻量 tag 保证。
   `archive/docs-branch-archive-batch`、`archive/docs-readme-split-bilingual`、`archive/chore-license-mit`、
   `archive/chore-spdx-headers`、`archive/docs-branch-archive-batch2`、`archive/docs-branch-archive-batch3`。
 
-## 五、补录记录
+## 六、补录记录
 
 ### 2026-12-23 回溯核对：PR #7 源分支补打锚点
 
@@ -76,7 +91,7 @@ head 的可达性由 `archive/*` 轻量 tag 保证。
 | 补做动作 | 建轻量 tag `archive/docs-branch-archive-batch` 指向 `941d991`，`GET /git/ref/tags/...` 回读确认；本表补录该行 |
 | 教训 | 「先合并登记 PR、再打 tag 删除」中的后半步与 PR 合并之间没有强制检查点，容易在合并后中断。后续批次执行时，删分支前须先跑一次「PR 源分支 ↔ tag SHA 全量比对」作为收尾自检 |
 
-## 六、新增归档时的写法
+## 七、新增归档时的写法
 
 1. 记录分支名、head commit（40 位全 SHA）、tag 名、对应 PR 号、与 master 的差异结论、处置动作；
 2. 先建 tag，`GET /git/ref/tags/<tag>` 回读确认指向正确 commit；
