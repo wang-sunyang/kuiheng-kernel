@@ -239,7 +239,7 @@ kuiheng-kernel/
 │   ├── testing-strategy.md / tech-debt.md / release-checklist.md / code-review-prompt.md
 │   ├── engineering/      # branch-archive / change-policy / pilot-report
 │   ├── requirements/ adr/ observability/ postmortem/    # 模板与专项
-│   ├── build-0NN-screenshot.png     # 001–012、014–021 的 QEMU 截图（013 无图）
+│   ├── build-0NN-screenshot.png     # 001–012、014、015、017–021 的 QEMU 截图（013、016、022 无图）
 │   └── build-016-timing.txt         # 016 的时序原始记录
 ├── .github/
 │   ├── workflows/change-policy.yml                  # PR 门禁 change policy gate
