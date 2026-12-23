@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: MIT
 name: kuiheng-build013-uefi
 
 # 夔衡 Kuiheng — Build 13：UEFI 引导 + BIOS 引导双路径验收。

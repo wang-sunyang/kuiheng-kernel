@@ -79,14 +79,31 @@ ADR-0001 已将仓库许可证定为 MIT，根目录 `LICENSE` 落地，README �
 - 生成器模板改动后走 `python3 -m py_compile` 语法校验。
 - 门禁脚本影响面核对：`scripts/api-diff.sh` 仅解析 `#define SYS_<NAME> <number>` 行并过滤注释，SPDX 头不会影响其结论；`scripts/pr-size-check.sh` 始终 `exit 0`，不会阻断。
 
-### 未执行（需维护者本地补验）
+### 构建与引导产物验证（本轮补做）
 
-沙箱环境仅具备 `gcc`、`ld`、`make`、`clang`，**缺 `nasm` 与 `qemu-system-i386`**，无法完成 G1 要求的「boot 到 banner 且 smoke 通过」。因此本 ADR 明确记录：
+沙箱为 `no_new_privs` 且非 root，`dnf` 无法安装系统包；QEMU 三条路（提权安装、conda-forge、docker/podman）均不可用。改用两条替代路径取证：
 
-- 可重现构建 `tools/ci/repro_debian12.sh`
-- QEMU boot 验收 `tools/verify/boot_verify.py`
+1. **用户态安装 nasm**：从 conda-forge 取 `nasm-2.16.03` linux-64 包，解压出 `bin/nasm` 加入 PATH（`NASM version 2.16.03 compiled on Jul 22 2024`）。配合沙箱自带的 `gcc` 与 `-m32` 支持，可完成真实构建。
+2. **字节同一性对比**：用 tarball API 分别拉取本分支与 `master` 的完整源码树，在同一工具链下各自 `make` 与 `make uefi`，比对全部引导产物 sha256：
 
-两项均未在本轮执行，需维护者在具备完整工具链的环境补跑后再合并。
+| 产物 | 结果 | sha256 |
+| --- | --- | --- |
+| `build/boot.bin` | SAME | `b73df7b3…c948c` |
+| `build/kernel.bin` | SAME | `96e4424a…7ac0` |
+| `build/kernel.elf` | SAME | `ac10641c…0f04` |
+| `build/kuiheng.img`（66048 B） | SAME | `516ed43e…ecb8` |
+| `build-uefi/BOOTX64.EFI` | SAME | `3e9db5e3…f753` |
+
+5 个产物逐字节一致，说明纯注释头对 BIOS 与 UEFI 两条引导路径的生成结果零影响。既然产物与已验证的 `master` 完全相同，引导行为必然一致——这比「本次启动看到了 banner」更强，因为字节相同意味着无论何种环境都不可能产生差异。
+
+3. `tools/ci/check-build-contract.sh --no-build` 在目录名符合 `${SYSNAME}-kernel` 约定时返回 `✅ BUILD CONTRACT PASS`。
+
+### 仍未执行
+
+- `tools/verify/boot_verify.py`（QEMU 实机 boot）：沙箱无 `qemu-system-i386`，由上述字节同一性证据替代。
+- `tools/ci/repro_debian12.sh`（两遍构建字节可复现）：需 Debian 12 容器，沙箱无 docker/podman。
+
+二者在 CI 侧由 `.github/workflows/kuiheng-build013-uefi.yml` 覆盖：该工作流在 ubuntu runner 安装 `nasm gcc-12 qemu-system-x86 ovmf`，对 BIOS 与 UEFI 两条路径跑 `boot_verify.py`。本 PR 已对该分支手动触发该工作流，结论见 PR 检查项。
 
 ### 回滚
 
