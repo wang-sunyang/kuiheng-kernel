@@ -226,20 +226,13 @@ kuiheng-kernel/
 
 ## 构建记录
 
+> **滚动窗口。** 本表只保留**最近 10 个 Build**（当前为 013–021）。
+> 001–012 的里程碑、以及每个 Build 的一句话归并，见 [CHANGELOG.md](CHANGELOG.md) 的 Build 归并表；
+> 逐 Build 技术叙述仍在 [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md)。下一个 Build 落地时，
+> 把本表最老的一行旋出到该归并表——**本表不得长过 10 行**。
+
 | 构建 | 日期 | 里程碑 |
 |------|------|--------|
-| 001 | 2026-12-09 | 引导扇区——屏幕打印宣言 |
-| 002 | 2026-12-09 | 32 位保护模式 + C 内核——`CR0 PE=1` |
-| 003 | 2026-12-09 | E820 探测 + 4KB 分页——`CR0 PG=1` |
-| 004 | 2026-12-09 | PMM 位图分配器 + 内核堆——分配/释放测试通过 |
-| 005 | 2026-12-10 | 抢占式轮转调度器——3 任务，PIT 驱动上下文切换 |
-| 006 | 2026-12-10 | NGFS 文件系统——64KB RAM disk，完整创建/写入/读取/删除 |
-| 007 | 2026-12-10 | Ring 3 用户态 + `int 0x80` 系统调用——用户/内核特权隔离 |
-| 008 | 2026-12-12 | 进程隔离——U/S 分页 + 系统调用参数校验 |
-| 009 | 2026-12-12 | 多进程——独立 CR3 空间，相同虚拟地址读到不同数据 |
-| 010 | 2026-12-12 | 抢占式进程调度——PIT 抢占 ring3，CR3 轮转 |
-| 011 | 2026-12-13 | 交互式 shell——键盘 IRQ1、SYS_GETC/PUTC/EXEC、ring3 行编辑 |
-| 012 | 2026-12-13 | 文件 I/O——SYS_LS/CAT/WRITE，shell 的 ls/cat/write 操作真实 NGFS |
 | 013 | 2026-12-15 | 系统调用参数安全、启动崩溃修复、PS/2 set-1 键位表纠正、`uname -s` 下标修复、VGA mode 13h 引导页、GETPID、shift/caps 层、64 位后台计数、16×16 中文兜底——经 PR #1 合入 `master`；随后补 UEFI 引导——PE32+ EFI 应用 + GOP 帧缓冲输出 + UEFI 内存表翻 E820 + 64→32 位垫片，纯 UEFI 固件无需 CSM，同一份 `kernel.bin` 两条引导路径并存 |
 | 014 | 2026-12-15 | 进程自愈重生——可重入的 `process_reset`、在下一 tick 安全延迟重生、`rs=` 计数；`killbg` 演示从"永久死亡"变为"故障→隔离→重生→恢复调度" |
 | 015 | 2026-12-15 | 可观测性——`ps` 进程表、`uptime`（PIT tick）、`SYS_PS/UPTIME/STATS`、每系统调用审计计数 |
@@ -253,64 +246,10 @@ kuiheng-kernel/
 ### Build 契约
 
 按 [BUILD_POLICY.md](BUILD_POLICY.md)，每个公开 Build 带三行契约：**主题 / 验收 / 已知限制**。
-014 之前的 Build 早于该政策，只在上表简记。从 014 起完整契约如下；
-`tools/ci/check-build-contract.sh` 会校验这三行。
-
-#### Build 021 — 毫秒休眠
-
-- **主题**：`SYS_SLEEP` 提供毫秒级休眠（PIT ch2 忙等），shell 用 `sleep <ms>` 演示；审计表扩容；修正过时 CI 文案。
-- **验收**：`make` → `sleep 300` 显示 `sleep 300ms ... done`；固定 2.5 秒抓屏对比 `sleep 300`（sw≈105）vs `sleep 3000`（sw≈1），证明时长与参数成正比；两遍 sha256 一致。
-- **已知限制**：忙等占 CPU 且 int 0x80 清 IF 使调度冻结、无唤醒中断、精度受 PIT 分辨率(~1ms)限制。
-- **不包含**：非阻塞定时器、定时器链表、睡眠队列（需可唤醒中断）。
-
-#### Build 020 — 集成自检
-
-- **主题**：`selftest` 逐一验证 7 个已交付子系统——PMM / 堆 / NGFS / IPC / brk / SHM / 调度，无副作用。
-- **验收**：`make` → `selftest` → 7 项全 `[PASS]`、`RESULT: 7 passed, 0 failed`；自检后 shell 与调度继续正常。
-- **已知限制**：只测已实现子系统、无压力/并发测试、单跑一次无历史记录。
-- **不包含**：性能基准、真机硬件检测、原子自旋锁（单核抢占下会死锁，未实现）。
-
-#### Build 019 — 共享内存
-
-- **主题**：两个 ring3 进程把同一物理页映射到各自的 0xB0000，零拷贝交换数据——与消息槽形成 IPC 两件套。
-- **验收**：`make` → `shm` → `shell[S]=S  bg[B]=B  shared_counter=<n>`，计数持续增长；两遍构建 sha256 一致。
-- **已知限制**：单页 4KB、无硬件同步原语、共享页跨 respawn 保留、掉电丢失。
-- **不包含**：消息队列、信号量、共享页权限控制。
-
-#### Build 018 — 用户态堆
-
-- **主题**：ring3 进程拥有按需增长的用户堆——`SYS_BRK` 真正映射物理页，用户态 bump allocator 申请内存写入读回。
-- **验收**：`make` → 开机见 `malloc test: HELLO`；`mem` → proc1 `brk=0xA0010 pages=1/16 used=16B`、proc2 堆独立为 0；两遍构建 sha256 一致。
-- **已知限制**：单段堆、bump 无 free 碎片整理、上限 64KB、掉电丢失。
-- **不包含**：slab/伙伴分配器、多线程堆、共享内存。
-
-#### Build 017 — 进程间通信
-
-- **主题**：两个 ring3 进程通过内核单消息槽交换文本——shell 用 `say` 发，后台进程收并打印。
-- **验收**：`make` → shell 输入 `say hello from shell via IPC` → 见 `[IPC] posted:` 回显、后台进程打印同一消息；`sw=` 均衡、`rs=` 稳定。
-- **已知限制**：单消息槽、无队列、无阻塞/同步、掉电丢失；消息上限 64 字节。
-- **不包含**：共享内存 IPC、信号量、跨进程同步原语。
-
-#### Build 016 — 引导页节奏
-
-- **主题**：发布版在 `nightglean presents` 后停一拍（350ms）再出产品名——时间留白，不是空行。
-- **验收**：`make BANNER=release` → 串口 presents→产品行 ≈350ms；`make BANNER=release FAST_BOOT=1` → <5ms；两遍构建 sha256 一致。
-- **已知限制**：截图无法体现延时；真机未测。
-- **不包含**：调度器重构（留后续主题）。
-
-#### Build 015 — 系统可观测性
-
-- **主题**：内核暴露内部状态——进程表、运行时长、syscall 审计计数。
-- **验收**：`make` → shell 输入 `ps` / `uptime` / `stats`，见进程表、秒数、PRINT/GETC/PUTC/EXEC 计数。
-- **已知限制**：计数仅自开机累计，掉电清零；无历史趋势。
-- **不包含**：进程级 CPU 时间统计。
-
-#### Build 014 — 进程自愈重生
-
-- **主题**：ring3 进程崩溃后被隔离、延迟安全重生、恢复调度——系统自愈。
-- **验收**：`make` → shell 输入 `killbg` → 状态行 `rs=1`，后台计数从零重新增长，shell 存活。
-- **已知限制**：重生复用同一内核栈槽位；多进程同时崩溃未覆盖。
-- **不包含**：用户态主动退出/回收（无 SYS_EXIT 生命周期）。
+014 之前的 Build 早于该政策，只在上表与 [CHANGELOG.md](CHANGELOG.md) 归并表简记。
+从 014 起契约块统一存放在 **[BUILD_LOG.md](BUILD_LOG.md)**（唯一机读事实源），
+本 README 只保留上面的构建记录表，不重复存放契约块：
+`tools/ci/check-build-contract.sh` 与 `scripts/check-changeset.sh` 均以 `BUILD_LOG.md` 为准。
 
 ## 文档导航
 

@@ -281,20 +281,14 @@ kuiheng-kernel/
 
 ## Build Log
 
+> **Rolling window.** This table keeps only the **latest 10 Builds** (currently 013–021).
+> Milestones for 001–012, plus a one-line roll-up of every Build, live in the
+> [CHANGELOG.md](CHANGELOG.md) Build roll-up table; the per-Build technical narrative stays in
+> [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md). When the next Build lands, the oldest row here
+> rotates out into that roll-up table — **this table must never grow past 10 rows**.
+
 | Build | Date | Milestone |
 |-------|------|-----------|
-| 001 | 2026-12-09 | Boot sector — prints the manifesto |
-| 002 | 2026-12-09 | 32-bit Protected Mode + C kernel — `CR0 PE=1` |
-| 003 | 2026-12-09 | E820 detection + 4KB paging — `CR0 PG=1` |
-| 004 | 2026-12-09 | PMM bitmap allocator + kernel heap — alloc/free tests pass |
-| 005 | 2026-12-10 | Preemptive round-robin scheduler — 3 tasks, PIT-driven context switch |
-| 006 | 2026-12-10 | NGFS filesystem — 64KB RAM disk, full create/write/read/delete CRUD |
-| 007 | 2026-12-10 | Ring 3 user mode + `int 0x80` syscalls — user/kernel privilege separation |
-| 008 | 2026-12-12 | Process isolation — U/S paging + syscall argument validation |
-| 009 | 2026-12-12 | Multi-process — independent CR3 spaces, same vaddr → different data |
-| 010 | 2026-12-12 | Preemptive process scheduling — PIT preempts ring3, CR3 round-robin |
-| 011 | 2026-12-13 | Interactive shell — keyboard IRQ1, SYS_GETC/PUTC/EXEC, ring3 line editor |
-| 012 | 2026-12-13 | File I/O — SYS_LS/CAT/WRITE, shell `ls`/`cat`/`write` on real NGFS |
 | 013 | 2026-12-15 | Syscall argument safety, boot crash fix, PS/2 set-1 keymap, `uname -s` index fix, VGA mode 13h banner, GETPID, shift/caps layers, 64-bit background counter, 16×16 CJK fallback — merged into `master` via PR #1; then UEFI boot — PE32+ EFI application with GOP framebuffer output, UEFI memory map translated to E820, 64->32-bit shim, UEFI-only firmware boots without CSM, same `kernel.bin` serves both paths |
 | 014 | 2026-12-15 | Process auto-respawn — reentrant `process_reset`, deferred safe respawn on the next timer tick, `rs=` counter; `killbg` demo now faults → isolates → revives → reschedules |
 | 015 | 2026-12-15 | Observability — `ps` process table, `uptime` (PIT ticks), `SYS_PS/SYS_UPTIME/SYS_STATS`, per-syscall audit counters |
