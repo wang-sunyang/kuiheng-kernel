@@ -28,7 +28,9 @@
 | `chore/license-mit` | `8a936899dbcc30a6be88b43267698f2356efb0f0` | `archive/chore-license-mit` | #9（已合并） | 独有文件 0；`LICENSE`、`docs/adr/0001-license-mit.md` 与 master blob 完全一致，其余差异为加 SPDX 头之前的旧版内容 | 删除 |
 | `chore/spdx-headers` | `3145da176e033f4ceec8833f43283f195e16783f` | `archive/chore-spdx-headers` | #10（已合并） | 独有文件 0；与 master 逐 blob 完全一致（内容差异 0、mode 差异 0、ahead 的 3 个提交已被 squash 收敛） | 删除 |
 
-本批结论：三条分支均**没有 master 未覆盖的独有内容**，因此不存在需要搬运到主分支的文件；
+| `docs/branch-archive-batch2` | `28c127b4276f89d86e101ed95f6c2b54510efb11` | `archive/docs-branch-archive-batch2` | #11（已合并） | 独有文件 0；本表 2026-12-23 批次正文即由该分支带入 master，删除后无内容丢失 | 删除 |
+
+本批结论：四条分支均**没有 master 未覆盖的独有内容**，因此不存在需要搬运到主分支的文件；
 按「先打归档 tag 固化 head、再把本表合入 master、最后删除分支」的顺序处置，
 head 的可达性由 `archive/*` 轻量 tag 保证。
 
@@ -59,11 +61,15 @@ head 的可达性由 `archive/*` 轻量 tag 保证。
   `GET /repos/wang-sunyang/kuiheng-kernel/tags` 应含全部九条 `archive/*`：
   `archive/docs-governance-stage1`、`archive/chore-governance-stage2`、`archive/docs-governance-stage3`、
   `archive/build013-0001-0012`、`archive/chore-build-contract-source`、`archive/docs-branch-archive`、
-  `archive/docs-readme-split-bilingual`、`archive/chore-license-mit`、`archive/chore-spdx-headers`。
+  `archive/docs-readme-split-bilingual`、`archive/chore-license-mit`、`archive/chore-spdx-headers`、
+  `archive/docs-branch-archive-batch2`。
 
 ## 五、新增归档时的写法
 
 1. 记录分支名、head commit（40 位全 SHA）、tag 名、对应 PR 号、与 master 的差异结论、处置动作；
 2. 先建 tag，`GET /git/ref/tags/<tag>` 回读确认指向正确 commit；
 3. 再删分支，删后回读 `GET /git/ref/heads/<branch>` 应返回 404，且 tag 仍在；
-4. 本表按日期倒序追加，不覆盖历史条目。
+4. 本表按日期倒序追加，不覆盖历史条目；
+5. 批次 PR 自身的源分支同样要归档，但它无法在自己的提交里写出自己的 head SHA（自指），
+   约定：先合并登记 PR，再立刻给该源分支打 `archive/<分支名>` tag 并删除，其 head 由 tag 固化，
+   本表不再为其单开补录 PR；如需追溯，取 `GET /git/ref/tags/archive/<分支名>` 即可。
