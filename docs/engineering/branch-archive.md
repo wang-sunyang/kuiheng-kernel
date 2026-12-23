@@ -28,7 +28,7 @@
 | `chore/license-mit` | `8a936899dbcc30a6be88b43267698f2356efb0f0` | `archive/chore-license-mit` | #9（已合并） | 独有文件 0；`LICENSE`、`docs/adr/0001-license-mit.md` 与 master blob 完全一致，其余差异为加 SPDX 头之前的旧版内容 | 删除 |
 | `chore/spdx-headers` | `3145da176e033f4ceec8833f43283f195e16783f` | `archive/chore-spdx-headers` | #10（已合并） | 独有文件 0；与 master 逐 blob 完全一致（内容差异 0、mode 差异 0、ahead 的 3 个提交已被 squash 收敛） | 删除 |
 | `docs/branch-archive-batch2` | `28c127b4276f89d86e101ed95f6c2b54510efb11` | `archive/docs-branch-archive-batch2` | #11（已合并） | 独有文件 0；本表 2026-12-23 批次正文即由该分支带入 master，删除后无内容丢失 | 删除 |
-| `docs/branch-archive-batch` | `941d99123fe2ac1c3b09d0c0bb8030b475991ed6` | `archive/docs-branch-archive-batch` | #7（已合并） | 独有文件 0；本表 2026-12-22 批次正文即由该分支带入 master。**该条为事后补录**，详见第五节 | 已删除（锚点为补打） |
+| `docs/branch-archive-batch` | `941d99123fe2ac1c3b09d0c0bb8030b475991ed6` | `archive/docs-branch-archive-batch` | #7（已合并） | 独有文件 0；本表 2026-12-22 批次正文即由该分支带入 master。**该条为事后补录**，详见第六节 | 已删除（锚点为补打） |
 
 本批结论：五条分支均**没有 master 未覆盖的独有内容**，因此不存在需要搬运到主分支的文件；
 按「先打归档 tag 固化 head、再把本表合入 master、最后删除分支」的顺序处置，
@@ -73,11 +73,12 @@ head 的可达性由 `archive/*` 轻量 tag 保证。
 - 归档 tag 可在任意时刻取回完整历史：
   `git fetch --tags && git switch --detach archive/docs-governance-stage1`。
 - 复核入口：`GET /repos/wang-sunyang/kuiheng-kernel/branches` 应只剩 `master`；
-  `GET /repos/wang-sunyang/kuiheng-kernel/tags` 应含全部十二条 `archive/*`：
+  `GET /repos/wang-sunyang/kuiheng-kernel/tags` 应含全部十五条 `archive/*`：
   `archive/docs-governance-stage1`、`archive/chore-governance-stage2`、`archive/docs-governance-stage3`、
   `archive/build013-0001-0012`、`archive/chore-build-contract-source`、`archive/docs-branch-archive`、
   `archive/docs-branch-archive-batch`、`archive/docs-readme-split-bilingual`、`archive/chore-license-mit`、
-  `archive/chore-spdx-headers`、`archive/docs-branch-archive-batch2`、`archive/docs-branch-archive-batch3`。
+  `archive/chore-spdx-headers`、`archive/docs-branch-archive-batch2`、`archive/docs-branch-archive-batch3`、
+  `archive/docs-archive-anchor-backfill`、`archive/docs-changelog-v1-0-0`、`archive/feat-build-022-address-space-isolation`。
 
 ## 六、补录记录
 
