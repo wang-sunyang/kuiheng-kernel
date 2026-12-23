@@ -68,7 +68,7 @@ The two can never drift apart: `kuiheng-kernel` minus the `-kernel` suffix is ex
 - [x] Inter-process communication — single-slot IPC mailbox, `SYS_SEND`/`SYS_RECV`, `say` command
 - [x] User heap — `SYS_BRK` demand-maps physical pages, ring3 bump allocator, `mem` inspector
 - [x] Shared memory — one physical page mapped into every process at 0xB0000, zero-copy IPC
-- [x] Integrated self-test — `selftest` checks 7 subsystems with no lasting side effects
+- [x] Integrated self-test — `selftest` checks 8 subsystems (incl. address-space isolation) with no lasting side effects
 - [x] Millisecond sleep — `SYS_SLEEP` / `sleep <ms>` via PIT ch2 busy-wait
 - [x] Programmable banner — release boot screen drawn in VGA mode 13h from glyph records
 - [x] Text-mode CJK fallback — 夔衡 16×16 double-cell glyphs burned into the VGA font
@@ -78,7 +78,7 @@ The two can never drift apart: `kuiheng-kernel` minus the `-kernel` suffix is ex
 
 | 项目 | 现状 |
 |------|------|
-| 最新公开 Build | **021**（2026-12-18）— 毫秒级 `sleep`（`SYS_SLEEP`，PIT ch2 忙等，1..5000 ms）+ `selftest`，审计槽 16→32 |
+| Latest public Build | **022** (2026-12-23) — address-space isolation slice: `iso` shows both CR3s, the PDE0 tables and the private vs. shared frames, plus a restored cross-space write; `selftest` now 8 checks |
 | Build 契约事实源 | [BUILD_LOG.md](BUILD_LOG.md) — 自 Build 014 起，每个公开 Build 必须含「主题 / 验收 / 已知限制」三行 |
 | 最近一次完整双路径启动验证 | **Build 013** — BIOS/MBR（VGA 文本）与 UEFI/GOP（线性帧缓冲）两条路径均在 QEMU 下通过 |
 | 真机 | **仍未测试** — BIOS 路径是 `org 0x7C00` 的 16 位实模式引导扇区，需要 CSM/Legacy Boot；UEFI 路径是 `uefi/` 下的 PE32+，只在 OVMF 上验证过 |
@@ -270,7 +270,7 @@ kuiheng-kernel/
 | Filesystem | NGFS — RAM disk, superblock + inodes + bitmap |
 | Privileges | Ring 0 kernel + ring 3 user (GDT DPL3 segments) |
 | System calls | `int 0x80` gate → dispatch (SYS_PRINT … SYS_WRITE), `-errno` returns |
-| Isolation | U/S paging (kernel supervisor-only) + syscall arg validation + #PF/#GP process kill |
+| Isolation | U/S paging (kernel supervisor-only) + syscall arg validation + #PF/#GP process kill; `iso` walks both page tables and asserts separate CR3 / PDE0 table / private frame, with a shared frame as control |
 | Multi-process | Independent CR3 page directories per process |
 | Preemption | PIT timer preempts ring3, save/restore ESP + CR3, round-robin |
 | Keyboard | PS/2 driver, IRQ1, scancode set 1 → ASCII ring buffer |
@@ -281,7 +281,7 @@ kuiheng-kernel/
 
 ## Build Log
 
-> **Rolling window.** This table keeps only the **latest 10 Builds** (currently 013–021).
+> **Rolling window.** This table keeps only the **latest 10 Builds** (currently 013–022).
 > Milestones for 001–012, plus a one-line roll-up of every Build, live in the
 > [CHANGELOG.md](CHANGELOG.md) Build roll-up table; the per-Build technical narrative stays in
 > [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md). When the next Build lands, the oldest row here
@@ -298,6 +298,7 @@ kuiheng-kernel/
 | 019 | 2026-12-17 | Shared memory — one physical page mapped at 0xB0000 in every process PT, two writers + shared counter, `shm` inspector |
 | 020 | 2026-12-17 | Integrated self-test — `selftest` checks PMM/heap/NGFS/IPC/brk/SHM/SCHED, no lasting side effects |
 | 021 | 2026-12-18 | Millisecond sleep — `SYS_SLEEP` (PIT ch2 busy-wait, 1..5000ms), audit slots 16→32, corrected stale CI assertion |
+| 022 | 2026-12-23 | Address-space isolation slice — `iso` prints both processes' CR3 / PDE0 table / private-page physical frames and does a restored cross-space write; `selftest` grows to 8 checks; read-only probe, no ABI or memory-layout change (ADR-0003) |
 
 ### Build Contracts
 

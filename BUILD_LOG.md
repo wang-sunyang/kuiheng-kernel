@@ -23,11 +23,22 @@
 
 ## 三、Build 契约块
 
+#### Build 022 — 地址空间隔离可验证切片 / Address-space isolation slice
+- **主题**：把「每进程独立地址空间」从断言变成可核对证据——新增 `iso` 命令漫游两个进程的页目录，打印各自 CR3、PDE0 页表物理页、私有页物理页，并做一次可复原的跨空间写；`selftest` 从 7 项增至 8 项。
+- **验收**：`make STRICT=1` → shell 输 `iso` → 两进程 CR3 不同、PDE0 表不同、私有页物理页不同、页表漫游 PTE `0x07`、内核 VA 恒等映射；共享页 `0xB0000` 同为同一物理页（对照）；跨空间写后原空间可读回、另一空间同址不受影响且可复原；`selftest` 输出 `RESULT: 8 passed, 0 failed`；两遍构建 sha256 一致，段边界 `kh_user_text_start=0x19000` / `kh_user_data_start=0x1a000` / `_kernel_end=0x4c000` 与 Build 021 基线完全一致。
+- **已知限制**：仍是单地址空间演示形态——两进程共享同一内核映射，PDE0 表独立但内核区未做 per-process 隔离；`iso` 只做只读探针与一次性可复原写，不提供页表克隆、`mmap` 或写时复制；探针依赖 demo 进程布局，进程数变化需同步调整断言。
+- **不包含**：`fork`/`execve`、按需分页与页错误处理、页表按需克隆、用户态可见的地址空间 syscall。
+- **主题**：把「每个进程有独立页表」从代码断言变成运行时证据——新增只读 `process_space_info()` 与 `src/isolation.{c,h}`，shell 增加 `iso` 命令逐项打印两进程 CR3 / PDE0 页表 / 私有页物理页，并做一次可复原的跨空间写；`selftest` 第 8 项接入同一探针。不新增映射能力、不改 `int 0x80` ABI、不改内存布局。ADR：`docs/adr/0003-address-space-isolation-slice.md`。
+- **验收**：`make` → `iso` → 两进程 `cr3`/`pt`/私有页物理页互不相同，`va=0x60000` 在两空间落到不同物理页、在内核空间为恒等映射，共享页 `0xB0000` 两空间指向同一物理页，跨空间写后另一侧字节不变且已复原，`RESULT: 8 passed, 0 failed`；`selftest` 8 项全 `[PASS]`；段边界不变（`kh_user_text_start=0x19000`、`kh_user_text_end=0x1915c`、`kh_user_data_start=0x1a000`、`kh_user_data_end=0x1a0a7`、`_kernel_end=0x4c000`），`kernel.bin` 41127 B、`kuiheng.img` 66048 B；BIOS/UEFI 双路径引导验收由 CI `kuiheng-build013-uefi` 覆盖。
+- **已知限制**：只覆盖「私有页不同 + 共享页相同 + 跨空间写不串」，未做越权访问内核页的 fault 验证（阶段 A2）；探针依赖固定页内偏移 `0xE00` 与用户程序现有布局，用户段扩张后需同步调整；跨空间区间 `cli` 期间调度冻结。
+- **不包含**：KPTI 类内核/用户地址空间分离、`fork`/`mmap`、页表项权限降级策略、真实硬件验证。
+
 #### Build 021 — 毫秒休眠 / Millisecond sleep
 - **主题**：`SYS_SLEEP` 提供毫秒级休眠（PIT ch2 忙等），shell 用 `sleep <ms>` 演示；审计表扩容；修正过时的 CI 文案。
 - **验收**：`make` → `sleep 300` 显示 `sleep 300ms ... done`；固定 2.5 秒抓屏对比 `sleep 300`（sw≈105）vs `sleep 3000`（sw≈1），证明时长与参数成正比；两遍 sha256 一致。
 - **已知限制**：忙等占 CPU 且 int 0x80 清 IF 使调度冻结、无唤醒中断、精度受 PIT 分辨率(~1ms)限制。
 - **不包含**：非阻塞定时器、定时器链表、睡眠队列（需可唤醒中断）。
+
 
 #### Build 020 — 集成自检 / Integrated self-test
 - **主题**：`selftest` 逐一验证 7 个已交付子系统——PMM / heap / NGFS / IPC / brk / SHM / 调度，无副作用。

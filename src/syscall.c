@@ -12,6 +12,8 @@
 #include "heap.h"
 #include "pmm.h"
 #include "version.h"
+/* Build 022: 地址空间隔离验证（只读页表 + CR3 切换实测）。 */
+#include "isolation.h"
 
 /* Print callback provided by the kernel (VGA output). */
 static print_fn kprint = 0;
@@ -85,6 +87,16 @@ static void print_uint(unsigned int v)
     if (!v) b[n++] = '0';
     while (v) { b[n++] = '0' + (v % 10); v /= 10; }
     while (n) kprint(&b[--n], 1);
+}
+
+/* Build 022: 8 位小写十六进制，带 0x 前缀（页表项/物理地址用）。 */
+static void print_hex(unsigned int v)
+{
+    static const char digits[] = "0123456789abcdef";
+    char b[8];
+    for (int i = 0; i < 8; i++) b[i] = digits[(v >> ((7 - i) * 4)) & 0xFu];
+    kprint("0x", 2);
+    kprint(b, 8);
 }
 
 /* Build 018: `mem` — show each process's brk heap layout. */
@@ -225,12 +237,94 @@ static void cmd_selftest(void)
     /* 7. SCHED: both processes have been scheduled. */
     st_check("SCHED round-robin", p0.switches > 0 && p1.switches > 0);
 
+    /* 8. Build 022: 地址空间隔离 —— 独立页目录/独立页表/不同物理页，
+     * 跨空间写互不影响，共享页仍指向同一物理页。详见 `iso` 命令。 */
+    st_check("ADDR SPACE ISOLATION", isolation_selftest());
+
     kprint("  -------------------------\n", 28);
     kprint("  RESULT: ", 10);
     print_uint((unsigned int)st_pass);
     kprint(" passed, ", 9);
     print_uint((unsigned int)st_fail);
     kprint(" failed\n", 8);
+}
+
+/* ============================================================
+ *  Build 022 (阶段 A1): `iso` —— 地址空间隔离探针。
+ *
+ *  只读页表 + 一次可复原的跨空间写。不是新能力，是把「每个进程
+ *  有独立页表」从口头断言变成当场可看的数字：
+ *    - 两个进程 CR3 / PDE0 页表 / 私有页物理页互不相同；
+ *    - 同一 VA(0x60000) 在两个空间落到不同物理页，在内核空间仍是 identity；
+ *    - 对照项：共享页 0xB0000 在两个空间指向同一物理页；
+ *    - 行为项：切到 proc2 的空间写标记，proc1 同址读到的字节不变。
+ * ============================================================ */
+#define KPS(lit) kprint((lit), (unsigned int)(sizeof(lit) - 1))
+
+static void cmd_iso(void)
+{
+    struct iso_report r;
+    int i;
+
+    static const char title[] = "\n=== ADDRESS SPACE ISOLATION (Build 022) ===\n";
+    KPS(title);
+
+    if (isolation_probe(&r) != 0) {
+        KPS("  probe failed: space info unavailable\n");
+        return;
+    }
+
+    for (i = 0; i < 2; i++) {
+        KPS("  proc");
+        print_uint((unsigned int)(i + 1));
+        KPS("  cr3=");
+        print_hex(r.cr3[i]);
+        KPS("  pt=");
+        print_hex(r.pt0[i]);
+        KPS("\n        va=");
+        print_hex(r.priv_va);
+        KPS(" -> pa=");
+        print_hex(r.walk_pa[i]);
+        KPS("  pte=");
+        print_hex(r.priv_pte[i]);
+        KPS("\n");
+    }
+
+    KPS("  kernel va=");
+    print_hex(r.priv_va);
+    KPS(" -> pa=");
+    print_hex(r.kern_walk_pa);
+    KPS(" (identity, supervisor)\n");
+
+    KPS("  shm    va=");
+    print_hex(r.shm_va);
+    KPS(" -> pa=");
+    print_hex(r.shm_pa[0]);
+    KPS(" / ");
+    print_hex(r.shm_pa[1]);
+    KPS(" (same page)\n");
+
+    KPS("  cross-write: proc2 wrote ");
+    print_hex(r.probe_marker);
+    KPS(", proc1 still ");
+    print_hex(r.probe_after0);
+    KPS("\n  restored proc2 byte -> ");
+    print_hex(r.probe_restored);
+    KPS(" (was ");
+    print_hex(r.probe_backup1);
+    KPS(")\n");
+
+    KPS("  -------------------------\n");
+    KPS("  RESULT: ");
+    print_uint((unsigned int)(r.checks - r.failures));
+    KPS(" passed, ");
+    print_uint((unsigned int)r.failures);
+    KPS(" failed\n");
+    if (r.failures > 0) {
+        KPS("  fail_mask=");
+        print_hex(r.fail_mask);
+        KPS("\n");
+    }
 }
 
 /* Build 017: post a message into the single IPC slot.  `src` may be a user
@@ -438,7 +532,7 @@ static unsigned int sys_exec(const char *cmd, unsigned int len)
         static const char s[] =
             "\nCommands: help  uname  ver  whoami  ls  cat <file>\n"
             "          write <file> <text>  echo <text>  killbg (respawn demo)\n"
-            "          ps  uptime  stats  mem  shm  selftest  sleep <ms>\n";
+            "          ps  uptime  stats  mem  shm  iso  selftest  sleep <ms>\n";
         kprint(s, sizeof(s) - 1);
         return 1;
     }
@@ -458,7 +552,7 @@ static unsigned int sys_exec(const char *cmd, unsigned int len)
     if (str_eq(cmd, "ver", len)) {
         static const char s[] =
             "\n" KH_PRODUCT_CJK " " KH_PRODUCT_ASCII " " KH_VERSION
-            " - Build 021 - ring3 shell + NGFS + respawn + audit + IPC + heap + shm + selftest + sleep\n";
+            " - Build 022 - ring3 shell + NGFS + respawn + audit + IPC + heap + shm + iso + selftest + sleep\n";
         kprint(s, sizeof(s) - 1);
         return 1;
     }
@@ -471,6 +565,8 @@ static unsigned int sys_exec(const char *cmd, unsigned int len)
     if (str_eq(cmd, "ps", len)) { cmd_ps(); return 1; }
     if (str_eq(cmd, "mem", len)) { cmd_mem(); return 1; }
     if (str_eq(cmd, "shm", len)) { cmd_shm(); return 1; }
+    /* Build 022: `iso` —— 地址空间隔离探针（阶段 A1）。 */
+    if (str_eq(cmd, "iso", len)) { cmd_iso(); return 1; }
     if (str_eq(cmd, "selftest", len)) { cmd_selftest(); return 1; }
     /* Build 021: `sleep <ms>` — decimal argument, capped by SYS_SLEEP. */
     if (len >= 6 && cmd[0]=='s' && cmd[1]=='l' && cmd[2]=='e' &&

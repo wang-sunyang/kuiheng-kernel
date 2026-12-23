@@ -493,6 +493,30 @@ char *process_shm_page(void)
     return shm_phys ? (char *)(unsigned long)shm_phys : 0;
 }
 
+/* Build 022: 只读导出地址空间事实，供 isolation.c 验证隔离。
+ * 这里只做「读」：读 sp->pd[]、sp->pt[] 与两个物理页字段，
+ * 不改映射、不分配、不切 CR3。
+ * 关于 PDE0：process_reset() 里写的是 s->pd[0] = s->pt | 0x07，
+ * 其中 0x07 是 Present|RW|U/S —— 每个进程的 PDE0 都必须带 U/S，
+ * 才能让 ring3 走到页表里由 PTE 决定权限（安全修复 S1 的做法）。 */
+int process_space_info(int idx, struct space_info *out)
+{
+    struct process_space *s;
+
+    if (idx < 0 || idx >= MAX_PROCESSES || !out) return -1;
+    s = &spaces[idx];
+
+    out->cr3           = (unsigned int)(unsigned long)s->pd;
+    out->pde0_flags    = s->pd[0];
+    out->pt0           = s->pd[0] & 0xFFFFF000u;
+    out->private_vaddr = PROC_PRIVATE_VADDR;
+    out->private_pte   = s->pt[PROC_PRIVATE_VADDR >> 12];
+    out->private_phys  = out->private_pte & 0xFFFFF000u;
+    out->shared_vaddr  = USER_SHM_VADDR;
+    out->shared_phys   = s->pt[USER_SHM_VADDR >> 12] & 0xFFFFF000u;
+    return 0;
+}
+
 /* ============================================================
  *  Build 013: 用户态崩溃隔离
  * ============================================================ */

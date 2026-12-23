@@ -66,7 +66,7 @@ kuiheng
 - [x] 进程间通信——单槽 IPC 邮箱、`SYS_SEND`/`SYS_RECV`、`say` 命令
 - [x] 用户态堆——`SYS_BRK` 按需映射物理页、ring3 bump allocator、`mem` 观察器
 - [x] 共享内存——同一物理页映射到所有进程的 0xB0000、零拷贝 IPC
-- [x] 集成自检——`selftest` 逐一验证 7 个子系统、无副作用
+- [x] 集成自检——`selftest` 逐一验证 8 个子系统（含地址空间隔离）、无副作用
 - [x] 毫秒休眠——`SYS_SLEEP` / `sleep <ms>`（PIT ch2 忙等）
 - [x] 可编程引导页——release 启动页在 VGA mode 13h 下按字形记录绘制
 - [x] 文本模式中文兜底——夔衡 16×16 双格字形烧进 VGA 字库
@@ -76,7 +76,7 @@ kuiheng
 
 | 项目 | 现状 |
 |------|------|
-| 最新公开 Build | **021**（2026-12-18）— 毫秒级 `sleep`（`SYS_SLEEP`，PIT ch2 忙等，1..5000 ms）+ `selftest`，审计槽 16→32 |
+| 最新公开 Build | **022**（2026-12-23）— 地址空间隔离切片：`iso` 打印两进程 CR3、PDE0 页表与私有/共享页物理页，并做一次可复原的跨空间写；`selftest` 增至 8 项 |
 | Build 契约事实源 | [BUILD_LOG.md](BUILD_LOG.md) — 自 Build 014 起，每个公开 Build 必须含「主题 / 验收 / 已知限制」三行 |
 | 最近一次完整双路径启动验证 | **Build 013** — BIOS/MBR（VGA 文本）与 UEFI/GOP（线性帧缓冲）两条路径均在 QEMU 下通过 |
 | 真机 | **仍未验证** — BIOS 路径是 `org 0x7C00` 的 16 位实模式引导扇区，需要 CSM/Legacy Boot；UEFI 路径是 `uefi/` 下的 PE32+，只在 OVMF 上验证过 |
@@ -215,7 +215,7 @@ kuiheng-kernel/
 | 文件系统 | NGFS——RAM disk，超级块 + inode + 位图 |
 | 特权级 | Ring 0 内核 + Ring 3 用户（GDT DPL3 段） |
 | 系统调用 | `int 0x80` 门 → 分发（SYS_PRINT … SYS_WRITE），返回 -errno |
-| 隔离 | U/S 分页（内核页仅 supervisor）+ 系统调用参数校验 + #PF/#GP 杀进程 |
+| 隔离 | U/S 分页（内核页仅 supervisor）+ 系统调用参数校验 + #PF/#GP 杀进程；`iso` 漫游两套页表，断言 CR3 / PDE0 页表 / 私有页各自独立，并以共享页作对照 |
 | 多进程 | 每进程独立 CR3 页目录 |
 | 抢占 | PIT 定时器抢占 ring3，保存/恢复 ESP + CR3，轮转调度 |
 | 键盘 | PS/2 驱动，IRQ1，scancode set 1 → ASCII 环形缓冲 |
@@ -226,7 +226,7 @@ kuiheng-kernel/
 
 ## 构建记录
 
-> **滚动窗口。** 本表只保留**最近 10 个 Build**（当前为 013–021）。
+> **滚动窗口。** 本表只保留**最近 10 个 Build**（当前为 013–022）。
 > 001–012 的里程碑、以及每个 Build 的一句话归并，见 [CHANGELOG.md](CHANGELOG.md) 的 Build 归并表；
 > 逐 Build 技术叙述仍在 [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md)。下一个 Build 落地时，
 > 把本表最老的一行旋出到该归并表——**本表不得长过 10 行**。
@@ -242,6 +242,7 @@ kuiheng-kernel/
 | 019 | 2026-12-17 | 共享内存——同一物理页映射到所有进程 0xB0000、双写共享计数、`shm` 观察器 |
 | 020 | 2026-12-17 | 集成自检——`selftest` 验证 PMM/堆/NGFS/IPC/brk/SHM/调度 7 项、无副作用 |
 | 021 | 2026-12-18 | 毫秒休眠——`SYS_SLEEP`（PIT ch2 忙等，1..5000ms）、审计表 16→32、修正过时 CI 文案 |
+| 022 | 2026-12-23 | 地址空间隔离可验证切片——`iso` 命令打印两进程 CR3/PDE0 页表/私有页物理页并做可复原跨空间写，`selftest` 增至 8 项；纯只读探针，不改 ABI 与内存布局（ADR-0003）|
 
 ### Build 契约
 
