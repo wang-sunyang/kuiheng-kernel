@@ -16,7 +16,27 @@
 删除分支不会删除已合并的 commit，也不影响 tag；tag 本身是唯一能保证该 head 不被 GC 回收的手段，
 因此**打 tag 是删分支的前置条件**，顺序不可颠倒。
 
-## 二、已归档分支（2026-12-23）
+## 二、已归档分支（2026-12-24）
+
+> 本批为远端复查后修复遗留问题的三条源分支：PR #17（AIGC 水印与 Build 契约、归档口径回写）、
+> PR #18（`tools/gfxfont` 生成器写死的头文件输出路径）、PR #19（截图覆盖范围与 TD-9）。
+> 取证口径同第三节：对每条分支取完整 tree，与 `master` 逐 blob SHA 比对
+> 「仅分支存在 / 同路径内容不同 / 仅 mode 不同」三类。
+
+| 分支 | head commit | 归档 tag | 对应 PR | 与 master 的差异 | 处置 |
+| --- | --- | --- | --- | --- | --- |
+| `docs/aigc-and-contract-drift` | `ec8b39b73bbbf4dcc055247b6a0a4d0613c248f7` | `archive/docs-aigc-and-contract-drift` | #17（已合并） | 独有文件 0（120 个 blob）；3 个文件与 master 不同，全部是本批后续两个 PR 的单向前进（`README.md`、`docs/tech-debt.md` 由 #19 更新，`tools/gfxfont/02_emit_c.py` 由 #18 更新），分支侧无 master 未覆盖的内容 | 已删除（tag 固化） |
+| `fix/gfxfont-emit-path` | `6a6f5fd902ce2a67d8c33a96bac6c1b1011c98f2` | `archive/fix-gfxfont-emit-path` | #18（已合并） | 独有文件 0；`README.md`、`docs/tech-debt.md` 与 master 的差异来自 #19，脚本本身及其余 118 个 blob 与 master 完全一致 | 已删除（tag 固化） |
+| `docs/screenshot-coverage-and-td9` | `928baad8957e52194a1e00e900a3a9e499089640` | `archive/docs-screenshot-coverage-and-td9` | #19（已合并） | 独有文件 0；仅 `tools/gfxfont/02_emit_c.py` 与 master 不同（差异来自 #18），本分支改动的 `README.md` 与 `docs/tech-debt.md` 已逐 blob 进入 master | 已删除（tag 固化） |
+
+本批结论：三条分支均**没有 master 未覆盖的独有内容**；三个 `archive/*` 轻量 tag 均已回读确认指向删除前
+branch head commit，三条分支删除后 `GET /git/ref/heads/<branch>` 均返回 404，远端分支只剩 `master`。
+
+本节由 PR #20 带入 master。按第八节第 5 条约定，PR #20 自身的源分支在合并后立即打
+`archive/docs-branch-archive-2026-12-24` tag 并删除，其 head 由该 tag 固化，不再单开补录 PR；
+因此本批次收尾后 `archive/*` 总数为二十条。
+
+## 三、已归档分支（2026-12-23）
 
 > 本批为 SPDX 头治理收尾后剩余的 4 条已合并残留分支。取证口径：对每条分支取完整 tree，
 > 与 `master` 逐 blob SHA 比对「仅分支存在 / 同路径内容不同 / 仅 mode 不同」三类；
@@ -28,16 +48,17 @@
 | `chore/license-mit` | `8a936899dbcc30a6be88b43267698f2356efb0f0` | `archive/chore-license-mit` | #9（已合并） | 独有文件 0；`LICENSE`、`docs/adr/0001-license-mit.md` 与 master blob 完全一致，其余差异为加 SPDX 头之前的旧版内容 | 删除 |
 | `chore/spdx-headers` | `3145da176e033f4ceec8833f43283f195e16783f` | `archive/chore-spdx-headers` | #10（已合并） | 独有文件 0；与 master 逐 blob 完全一致（内容差异 0、mode 差异 0、ahead 的 3 个提交已被 squash 收敛） | 删除 |
 | `docs/branch-archive-batch2` | `28c127b4276f89d86e101ed95f6c2b54510efb11` | `archive/docs-branch-archive-batch2` | #11（已合并） | 独有文件 0；本表 2026-12-23 批次正文即由该分支带入 master，删除后无内容丢失 | 删除 |
-| `docs/branch-archive-batch` | `941d99123fe2ac1c3b09d0c0bb8030b475991ed6` | `archive/docs-branch-archive-batch` | #7（已合并） | 独有文件 0；本表 2026-12-22 批次正文即由该分支带入 master。**该条为事后补录**，详见第六节 | 已删除（锚点为补打） |
+| `docs/branch-archive-batch` | `941d99123fe2ac1c3b09d0c0bb8030b475991ed6` | `archive/docs-branch-archive-batch` | #7（已合并） | 独有文件 0；本表 2026-12-22 批次正文即由该分支带入 master。**该条为事后补录**，详见第七节 | 已删除（锚点为补打） |
+| `docs/branch-archive-batch3` | `09f848e1603c828583bd1e9563be4d36acaf389a` | `archive/docs-branch-archive-batch3` | #12（已合并） | 独有文件 0（116 个 blob）；11 个文件与 master 不同，均为其后 #13–#19 的单向前进所致（`BUILD_LOG.md`、`Makefile`、`README.md`、`README.zh-CN.md`、`docs/architecture-boundaries.md`、`docs/engineering/branch-archive.md` 等），分支侧无 master 未覆盖的内容 | 已删除（tag 固化，登记为本节补录） |
 
 本批结论：五条分支均**没有 master 未覆盖的独有内容**，因此不存在需要搬运到主分支的文件；
 按「先打归档 tag 固化 head、再把本表合入 master、最后删除分支」的顺序处置，
 head 的可达性由 `archive/*` 轻量 tag 保证。
 
-## 三、已归档分支（2026-12-23 第三批）
+## 四、已归档分支（2026-12-23 第三批）
 
 > 本批为 PR A（`CHANGELOG v1.0.0` + README 构建记录滚动窗口）、PR B（Build 022 地址空间隔离切片）
-> 以及 PR #7 归档锚点补救合并后剩余的 3 条源分支。取证口径同第二节：对每条分支取完整 tree，
+> 以及 PR #7 归档锚点补救合并后剩余的 3 条源分支。取证口径同第三节：对每条分支取完整 tree，
 > 与 `master` 逐 blob SHA 比对「仅分支存在 / 同路径内容不同 / 仅 mode 不同」三类。
 
 | 分支 | head commit | 归档 tag | 对应 PR | 与 master 的差异 | 处置 |
@@ -45,11 +66,14 @@ head 的可达性由 `archive/*` 轻量 tag 保证。
 | `docs/archive-anchor-backfill` | `31ad5a0b9d9b5e06180ac0cacfba14dee0ecf269` | `archive/docs-archive-anchor-backfill` | #13（已合并） | 独有文件 0；本表自身改动已由 PR #13 squash 采纳并与 master 逐 blob 一致；其余差异为分叉点旧版（PR #14 前的双语 README、Build 021、001–012 旧表行），属 master 有意替换的历史形态，分支侧无 master 未覆盖的新内容 | 已删除（tag 固化） |
 | `docs/changelog-v1-0-0` | `952e3944074a5b4af4fa6de13a2c7e85008fe636` | `archive/docs-changelog-v1-0-0` | #14（已合并） | 独有文件 0；`CHANGELOG.md` 与双语 README 的 PR #14 版已 squash 进 master，master 其后追加 Build 022 内容；分支侧保留 PR #15 之前的旧版，无新内容 | 已删除（tag 固化） |
 | `feat/build-022-address-space-isolation` | `ec1fc8b8652dcf4f4cbfbd0d1119c523fb65cd4f` | `archive/feat-build-022-address-space-isolation` | #15（已合并） | 独有文件 0；与 master 逐 blob **完全一致**（120 个 blob，内容差异 0、mode 差异 0），`100755` 四个脚本可执行位一致，squash 后完全收敛 | 已删除（tag 固化） |
+| `docs/archive-registry-2026-12-23` | `9c28fcedea93bb681907ee87c39c43fde8376301` | `archive/docs-archive-registry-2026-12-23` | #16（已合并） | 独有文件 0（120 个 blob）；7 个文件与 master 不同（`BUILD_LOG.md`、`CHANGELOG.md`、`README.md`、`docs/adr/0003-address-space-isolation-slice.md`、`docs/engineering/branch-archive.md`、`docs/tech-debt.md` 等），均为 #17–#19 前进所致；该 PR 为本表建立了 `archive-anchor` 回填机制 | 已删除（tag 固化，登记为本节补录） |
+
+本批另补登 PR #16 源分支 `docs/archive-registry-2026-12-23`（见第七节 2026-12-24 补录）。
 
 本批结论：三条分支均**没有 master 未覆盖的独有内容**（其中 Build 022 分支与 master 完全一致），
 三个 `archive/*` 轻量 tag 均已回读确认指向删除前 branch head commit，删除分支不产生内容损失。
 
-## 四、已归档分支（2026-12-22）
+## 五、已归档分支（2026-12-22）
 
 > 汇总原则：同一批次内**所有**待删分支（含刚合并的 PR 源分支）都先取证、再打 tag、登记入表，最后统一删除。
 
@@ -67,21 +91,33 @@ head 的可达性由 `archive/*` 轻量 tag 保证。
 `build013-0001-0012` 的历史补丁由 `kuiheng-build013-legacy-replay.yml`（只挂 `workflow_dispatch`）负责重放验证，
 其 legacy workflow 不再参与主线构建。
 
-## 五、归档后的预期状态
+## 六、归档后的预期状态
 
 - 远端仅保留 `master` 一条长期分支，外加 PR 期间的临时分支。
 - 归档 tag 可在任意时刻取回完整历史：
   `git fetch --tags && git switch --detach archive/docs-governance-stage1`。
 - 复核入口：`GET /repos/wang-sunyang/kuiheng-kernel/branches` 应只剩 `master`；
-  `GET /repos/wang-sunyang/kuiheng-kernel/tags` 应含全部十六条 `archive/*`：
+  `GET /repos/wang-sunyang/kuiheng-kernel/tags` 应含全部二十条 `archive/*`：
   `archive/docs-governance-stage1`、`archive/chore-governance-stage2`、`archive/docs-governance-stage3`、
   `archive/build013-0001-0012`、`archive/chore-build-contract-source`、`archive/docs-branch-archive`、
   `archive/docs-branch-archive-batch`、`archive/docs-readme-split-bilingual`、`archive/chore-license-mit`、
   `archive/chore-spdx-headers`、`archive/docs-branch-archive-batch2`、`archive/docs-branch-archive-batch3`、
   `archive/docs-archive-anchor-backfill`、`archive/docs-changelog-v1-0-0`、`archive/feat-build-022-address-space-isolation`、
-  `archive/docs-archive-registry-2026-12-23`。
+  `archive/docs-archive-registry-2026-12-23`、`archive/docs-aigc-and-contract-drift`、
+  `archive/fix-gfxfont-emit-path`、`archive/docs-screenshot-coverage-and-td9`、
+  `archive/docs-branch-archive-2026-12-24`。
 
-## 六、补录记录
+## 七、补录记录
+
+### 2026-12-24 回溯核对：PR #12 / PR #16 源分支补登记
+
+| 项 | 内容 |
+| --- | --- |
+| 触发原因 | 对 19 个已合并 PR 的 `head.sha` 与 `archive/*` tag 逐一比对：tag 侧 19/19 命中、无孤儿 tag；但本表表格实际只有 17 行，缺 PR #12（`docs/branch-archive-batch3`）与 PR #16（`docs/archive-registry-2026-12-23`）两行 |
+| 根因 | 两条分支的 tag 与删除都已执行，漏的是「登记入表」这一步：合并完成后直接进入下一项，未回填表格 |
+| 内容损失评估 | **无损失**。两条分支独有文件均为 0（116 / 120 个 blob 与 master 同路径全覆盖），head 由 `archive/docs-branch-archive-batch3`、`archive/docs-archive-registry-2026-12-23` 固化 |
+| 补做动作 | 本节补登记两行：PR #12 归入第三节（2026-12-23 第二批）表格，PR #16 归入第四节（2026-12-23 第三批）表格 |
+| 教训 | 「tag 已打、分支已删」不等于「台账已完整」。收尾自检除 SHA 比对外，还要核对三个数字相等：已合并 PR 数 = `archive/*` tag 数 = 本表表格行数 |
 
 ### 2026-12-23 回溯核对：PR #7 源分支补打锚点
 
@@ -93,7 +129,7 @@ head 的可达性由 `archive/*` 轻量 tag 保证。
 | 补做动作 | 建轻量 tag `archive/docs-branch-archive-batch` 指向 `941d991`，`GET /git/ref/tags/...` 回读确认；本表补录该行 |
 | 教训 | 「先合并登记 PR、再打 tag 删除」中的后半步与 PR 合并之间没有强制检查点，容易在合并后中断。后续批次执行时，删分支前须先跑一次「PR 源分支 ↔ tag SHA 全量比对」作为收尾自检 |
 
-## 七、新增归档时的写法
+## 八、新增归档时的写法
 
 1. 记录分支名、head commit（40 位全 SHA）、tag 名、对应 PR 号、与 master 的差异结论、处置动作；
 2. 先建 tag，`GET /git/ref/tags/<tag>` 回读确认指向正确 commit；
