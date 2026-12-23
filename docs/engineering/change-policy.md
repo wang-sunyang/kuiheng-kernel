@@ -12,10 +12,12 @@
 
 | 级别 | 判定 | 必须做的事 |
 |---|---|---|
-| G0 治理类 | 只动 `docs/**`、`.github/**`、`scripts/**`、`README*.md`、`CONTRIBUTING.md`、`BUILD_POLICY.md` | 不需 Build 号；需通过文档门禁（见第三节） |
+| G0 治理类 | 只动 `docs/**`、`.github/**`、`scripts/**`、`README*.md`、`CONTRIBUTING.md`、`BUILD_POLICY.md`、`LICENSE` | 不需 Build 号；需通过文档门禁（见第三节） |
 | G1 内部改动 | 动 `src/**`、`uefi/**`、`Makefile`，但不改变对外可观察行为 | 需能 boot 到 banner 且 smoke 通过；在 PR 描述写清「为什么不是行为变更」 |
 | G2 Build 改动 | 引入新的可演示能力或改变既有行为 | 必须绑定 Build 号，并按 `BUILD_POLICY.md` 写三行契约（主题 / 验收 / 已知限制），README 双语同步 |
 | G3 破坏性改动 | 改变 `int 0x80` ABI、镜像布局、内存布局、引导协议或构建工具链版本 | 必须先写 ADR，附迁移说明与回滚方式；默认拆成独立 PR；不得与 G2 混提 |
+
+`LICENSE` 本体（许可证类型、全文、版权行）的变更按 G0 分类，但**必须先有 ADR**：记录选型理由、备选方案与不可逆性评估，再改文件。只改 `LICENSE` 不留 ADR 视为流程缺失。
 
 判不准是否属于 G3 时，按 G3 处理并停下来请求维护者确认，不得自行降级。
 

@@ -345,9 +345,15 @@ this policy and are recorded in the table above only.
 
 ## License
 
-**尚未确定（Not decided yet）。** 仓库当前没有任何 `LICENSE` 文件，按 GitHub 的默认含义即保留所有权利
-（All Rights Reserved）。在许可证落定前，请不要假定可以复制、分发或商用本仓库的代码。
-许可证选型是 Build 阶段的阻塞项之一，落定后会在此处与仓库根目录同步更新。
+**MIT** © 2026 Wang Sunyang. The full text is in [`LICENSE`](LICENSE).
+
+This repository is released under the MIT License: commercial use, modification,
+redistribution and closed-source integration are permitted, provided the copyright
+notice and this permission notice are retained in all copies or substantial portions
+of the Software.
+
+Why MIT rather than a copyleft license, and why the change is reversible in only one
+direction, are recorded in [ADR-0001](docs/adr/0001-license-mit.md).
 
 ## Contributing
 
