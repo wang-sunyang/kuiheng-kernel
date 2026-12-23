@@ -18,7 +18,7 @@
 
 ## 二、已归档分支（2026-12-23）
 
-> 本批为 SPDX 头治理收尾后剩余的 3 条已合并残留分支。取证口径：对每条分支取完整 tree，
+> 本批为 SPDX 头治理收尾后剩余的 4 条已合并残留分支。取证口径：对每条分支取完整 tree，
 > 与 `master` 逐 blob SHA 比对「仅分支存在 / 同路径内容不同 / 仅 mode 不同」三类；
 > 再取该分支对应 PR 的 squash 提交 tree，核对分支侧改动文件是否被完整采纳。
 
@@ -27,10 +27,10 @@
 | `docs/readme-split-bilingual` | `9195da50607144f734223ed65d283d9d19297272` | `archive/docs-readme-split-bilingual` | #8（已合并） | 独有文件 0；6 个改动文件全部被 squash 提交 `86940d6` 采纳，其中 `README.md` / `README.zh-CN.md` 在 master 上已被后续版本取代 | 删除 |
 | `chore/license-mit` | `8a936899dbcc30a6be88b43267698f2356efb0f0` | `archive/chore-license-mit` | #9（已合并） | 独有文件 0；`LICENSE`、`docs/adr/0001-license-mit.md` 与 master blob 完全一致，其余差异为加 SPDX 头之前的旧版内容 | 删除 |
 | `chore/spdx-headers` | `3145da176e033f4ceec8833f43283f195e16783f` | `archive/chore-spdx-headers` | #10（已合并） | 独有文件 0；与 master 逐 blob 完全一致（内容差异 0、mode 差异 0、ahead 的 3 个提交已被 squash 收敛） | 删除 |
-
 | `docs/branch-archive-batch2` | `28c127b4276f89d86e101ed95f6c2b54510efb11` | `archive/docs-branch-archive-batch2` | #11（已合并） | 独有文件 0；本表 2026-12-23 批次正文即由该分支带入 master，删除后无内容丢失 | 删除 |
+| `docs/branch-archive-batch` | `941d99123fe2ac1c3b09d0c0bb8030b475991ed6` | `archive/docs-branch-archive-batch` | #7（已合并） | 独有文件 0；本表 2026-12-22 批次正文即由该分支带入 master。**该条为事后补录**，详见第五节 | 已删除（锚点为补打） |
 
-本批结论：四条分支均**没有 master 未覆盖的独有内容**，因此不存在需要搬运到主分支的文件；
+本批结论：五条分支均**没有 master 未覆盖的独有内容**，因此不存在需要搬运到主分支的文件；
 按「先打归档 tag 固化 head、再把本表合入 master、最后删除分支」的顺序处置，
 head 的可达性由 `archive/*` 轻量 tag 保证。
 
@@ -58,13 +58,25 @@ head 的可达性由 `archive/*` 轻量 tag 保证。
 - 归档 tag 可在任意时刻取回完整历史：
   `git fetch --tags && git switch --detach archive/docs-governance-stage1`。
 - 复核入口：`GET /repos/wang-sunyang/kuiheng-kernel/branches` 应只剩 `master`；
-  `GET /repos/wang-sunyang/kuiheng-kernel/tags` 应含全部九条 `archive/*`：
+  `GET /repos/wang-sunyang/kuiheng-kernel/tags` 应含全部十二条 `archive/*`：
   `archive/docs-governance-stage1`、`archive/chore-governance-stage2`、`archive/docs-governance-stage3`、
   `archive/build013-0001-0012`、`archive/chore-build-contract-source`、`archive/docs-branch-archive`、
-  `archive/docs-readme-split-bilingual`、`archive/chore-license-mit`、`archive/chore-spdx-headers`、
-  `archive/docs-branch-archive-batch2`。
+  `archive/docs-branch-archive-batch`、`archive/docs-readme-split-bilingual`、`archive/chore-license-mit`、
+  `archive/chore-spdx-headers`、`archive/docs-branch-archive-batch2`、`archive/docs-branch-archive-batch3`。
 
-## 五、新增归档时的写法
+## 五、补录记录
+
+### 2026-12-23 回溯核对：PR #7 源分支补打锚点
+
+| 项 | 内容 |
+| --- | --- |
+| 触发原因 | 对全部 12 个已合并 PR 的源分支与 `archive/*` tag 逐条比对 SHA，发现 PR #7 源分支 `docs/branch-archive-batch`（head `941d991`）未打 tag、未入表 |
+| 根因 | PR #7 即「归档表补录 PR #5/#6 源分支」本身，其源分支在「先合并登记 PR、再打 tag 删除」的约定下被删除，但后续未执行打 tag 与登记，属流程漏项 |
+| 内容损失评估 | **无损失**。PR #7 为纯文档改动，正文已由 squash 合入 master 的本文件（2026-12-22 批次即其产出）；head commit 在补充时点仍可通过 `refs/pull/7/head` 取回 |
+| 补做动作 | 建轻量 tag `archive/docs-branch-archive-batch` 指向 `941d991`，`GET /git/ref/tags/...` 回读确认；本表补录该行 |
+| 教训 | 「先合并登记 PR、再打 tag 删除」中的后半步与 PR 合并之间没有强制检查点，容易在合并后中断。后续批次执行时，删分支前须先跑一次「PR 源分支 ↔ tag SHA 全量比对」作为收尾自检 |
+
+## 六、新增归档时的写法
 
 1. 记录分支名、head commit（40 位全 SHA）、tag 名、对应 PR 号、与 master 的差异结论、处置动作；
 2. 先建 tag，`GET /git/ref/tags/<tag>` 回读确认指向正确 commit；
@@ -73,3 +85,5 @@ head 的可达性由 `archive/*` 轻量 tag 保证。
 5. 批次 PR 自身的源分支同样要归档，但它无法在自己的提交里写出自己的 head SHA（自指），
    约定：先合并登记 PR，再立刻给该源分支打 `archive/<分支名>` tag 并删除，其 head 由 tag 固化，
    本表不再为其单开补录 PR；如需追溯，取 `GET /git/ref/tags/archive/<分支名>` 即可。
+6. 每批次收尾时执行一次核对：`GET /pulls?state=all` 取全部已合并 PR 的 `head.sha`，与
+   `GET /tags` 中 `archive/*` 的指向逐一比对，任一命中缺失即视为本批次未完成，不得宣布收尾。
