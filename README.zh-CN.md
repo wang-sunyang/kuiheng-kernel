@@ -329,9 +329,13 @@ kuiheng-kernel/
 
 ## 许可证
 
-**尚未确定（Not decided yet）**。仓库当前没有任何 `LICENSE` 文件，按 GitHub 默认含义保留
-所有权利（All Rights Reserved）。许可证选型是 Build 阶段的阻塞项之一，落定后会在此处与仓库根目录
-同步更新。
+**MIT** © 2026 Wang Sunyang，全文见 [`LICENSE`](LICENSE)。
+
+本仓库以 MIT 许可证发布：允许商用、修改、分发与闭源集成，只需在所有副本或实质性部分中
+保留版权声明与本许可声明。
+
+选 MIT 而不选 copyleft 的理由，以及「只能单向演进」的不可逆性评估，记录在
+[ADR-0001](docs/adr/0001-license-mit.md)。
 
 ## 贡献
 

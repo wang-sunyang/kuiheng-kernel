@@ -15,7 +15,7 @@ set -uo pipefail
 BASE_REF="${1:-origin/master}"
 HEAD_REF="${2:-HEAD}"
 
-GOV_PREFIXES=("docs/" ".github/" "scripts/" "BUILD_POLICY.md" "BUILD_LOG.md" "README.md" "README.zh-CN.md" "CONTRIBUTING.md" "GOVERNANCE.md")
+GOV_PREFIXES=("docs/" ".github/" "scripts/" "BUILD_POLICY.md" "BUILD_LOG.md" "README.md" "README.zh-CN.md" "CONTRIBUTING.md" "GOVERNANCE.md" "LICENSE")
 G3_PATHS=("src/syscall.h" "src/linker.ld" "uefi/link.ld" "src/bootinfo.h" "Makefile")
 CODE_PREFIXES=("src/" "uefi/" "tools/")
 CONTRACT_FILE="BUILD_LOG.md"
