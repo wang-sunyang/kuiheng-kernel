@@ -29,7 +29,8 @@ repo name, and not on the product line of the boot banner.
 
 [![Build 021](docs/build-021-screenshot.png)](docs/build-021-screenshot.png)
 
-*Build 021 running in QEMU — a millisecond `sleep` syscall (PIT ch2 busy-wait) plus the `selftest` health check; a stale CI assertion was corrected to reflect crash self-healing.*
+*Build 021 running in QEMU — a millisecond `sleep` syscall (PIT ch2 busy-wait) plus the `selftest` health check;
+a stale CI assertion was corrected to reflect crash self-healing.*
 
 
 ### Repo name and sysname
@@ -73,46 +74,22 @@ The two can never drift apart: `kuiheng-kernel` minus the `-kernel` suffix is ex
 - [x] Text-mode CJK fallback — 夔衡 16×16 double-cell glyphs burned into the VGA font
 - [x] UEFI boot — PE32+ EFI application `BOOTX64.EFI` with GOP framebuffer output, runs on UEFI-only firmware without CSM (Build 13)
 
-
 ## Build Status
 
-### Build 13 (current) — UEFI boot + BIOS boot
+| 项目 | 现状 |
+|------|------|
+| 最新公开 Build | **021**（2026-12-18）— 毫秒级 `sleep`（`SYS_SLEEP`，PIT ch2 忙等，1..5000 ms）+ `selftest`，审计槽 16→32 |
+| Build 契约事实源 | [BUILD_LOG.md](BUILD_LOG.md) — 自 Build 014 起，每个公开 Build 必须含「主题 / 验收 / 已知限制」三行 |
+| 最近一次完整双路径启动验证 | **Build 013** — BIOS/MBR（VGA 文本）与 UEFI/GOP（线性帧缓冲）两条路径均在 QEMU 下通过 |
+| 真机 | **仍未测试** — BIOS 路径是 `org 0x7C00` 的 16 位实模式引导扇区，需要 CSM/Legacy Boot；UEFI 路径是 `uefi/` 下的 PE32+，只在 OVMF 上验证过 |
+| CI | ubuntu-24.04；可复现性用 debian:12（gcc 12.2.0, GNU ld 2.40） |
+| 已知限制 | 真机启动未测；CI write-back 保持关闭 |
 
-| Check | Result |
-|-------|--------|
-| EFI application | `build-uefi/BOOTX64.EFI` 36,904 B — PE32+, Machine `0x8664`, Subsystem 10 (EFI Application), non-empty `.reloc` |
-| EFI static check | `tools/verify/efi_verify.py` all PASS, including "embedded `kernel.bin` is byte-identical to this build's output" |
-| `kernel.bin` | dev 28,746 B · release 32,842 B (~4 KB more than the BIOS-only build, from the UEFI path) |
-| `kernel.img` | dev 66,048 B · release 66,048 B (1 boot + 128 kernel sectors) |
-| Boot paths | BIOS/MBR (VGA text mode) and UEFI/GOP (linear framebuffer), both landing in the same `_kernel_entry` with `esp = 0x90000` |
-| CI | workflow `kuiheng-build013-uefi` — QEMU runs both paths, UEFI goes through OVMF (firmware without CSM), asserted on serial log and screendump |
-| Real hardware | **still untested** — see [`docs/REAL-HARDWARE-VERIFICATION.md`](docs/REAL-HARDWARE-VERIFICATION.md) |
+产物体积（`BOOTX64.EFI` 36,904 B、`kernel.bin` / `kernel.img` 两套数字）、CI 步骤数（14/14）、补丁回放（12/12）、
+QEMU 22.8.2 下的通过数（dev 15 passed / release 20 passed）、键位覆盖（104/104 scancode）与引导页时序表，
+逐项证据见 **[docs/BUILD-VERIFICATION.md](docs/BUILD-VERIFICATION.md)**（从本 README 原样迁出，未删内容）。
 
-How it works, how to build it, and the limits (x86_64 firmware only, unsigned, framebuffer must be
-below 4 GiB, 128 E820 entries max): [`docs/UEFI-BOOT.md`](docs/UEFI-BOOT.md).
 
-### Build 13 (base checks)
-Build 013 is verified on GitHub Actions end to end, not just locally.
-
-| Check | Result |
-|-------|--------|
-| CI | `ubuntu-24.04`, workflow `kuiheng-build013` — 14/14 steps green |
-| Patch replay | 0001–0012 applied from the Build 012 baseline, 12/12 |
-| Tree | final patch commit tree `9873268…` — byte-identical to the pre-rewrite value |
-| `kernel.bin` | dev 24,650 B · release 28,746 B |
-| `kernel.img` | dev 29,696 B · release 29,696 B (1 boot + 57 kernel sectors) |
-| Boot | QEMU 22.8.2 — dev 15 passed / 0 failed · release 20 passed / 0 failed |
-| Keymap | 104 / 104 scancodes exact |
-| Reproducibility | `debian:12` container (gcc 12.2.0, GNU ld 2.40) — two consecutive builds byte-identical, and all four sha256 match the local Debian 12 baseline |
-
-Known limits:
-- **Hardware boot is still untested** — the BIOS path is a plain 16-bit real-mode boot sector
-  (`src/boot.asm`: `org 0x7C00`) and needs CSM / Legacy Boot; the UEFI path is a PE32+ application
-  under `uefi/` drawing to the GOP framebuffer, so UEFI-only firmware can boot it directly, but it
-  has **only been verified on OVMF**, never on real hardware. Neither path is signed, so Secure Boot
-  rejects both. Keyboard debounce and GPU timing are likewise uncovered by QEMU. Procedure and
-  PASS/FAIL criteria: [`docs/REAL-HARDWARE-VERIFICATION.md`](docs/REAL-HARDWARE-VERIFICATION.md).
-- **CI write-back stays off** (`ALLOW_WRITEBACK`), so a green run never overwrites the verified chain.
 ## Quick Start
 
 ```bash
@@ -189,185 +166,20 @@ a nightglean kernel · 长夜拾星
 > `Kuiheng 0.1.0`, or read the serial console (`-serial stdio`, the default in
 > `make run`) for the exact UTF-8 bytes.
 
-### Boot-banner acceptance
-
-| Build | presents beat | Expected serial timing |
-|-------|---------------|------------------------|
-| `make` (dev) | no `presents` line | single dev line, no pause |
-| `make BANNER=release` | yes | `presents` → product line ≈ 350 ms |
-| `make BANNER=release FAST_BOOT=1` | yes | `presents` → product line < 5 ms |
-
-Verify with timestamps:
-`stdbuf -oL qemu-system-x86_64 ... -serial stdio | while read l; do echo "$(date +%s%3N) $l"; done`
+> 引导页 banner 的逐项时序验收（每个字段的行数、稳定性 3/3、22.8.2 下的通过数）见 [docs/BUILD-VERIFICATION.md](docs/BUILD-VERIFICATION.md#boot-banner-acceptance)。
 
 ## Architecture
 
-```
-BIOS
-  │ loads boot.bin to 0x7C00
-  ▼
-boot.asm (16-bit real mode)
-  │ 1. load kernel via CHS disk read to 0x10000
-  │ 2. detect memory via INT 15h/E820 -> buffer at 0x8000
-  │ 3. lgdt -> A20 -> CR0.PE=1 -> far jump 0x08:0x10000
-  ▼
-kernel_entry.asm (32-bit) -> kernel.c
-  │ 1. setup_paging(): 32 page tables, identity-map 128MB, CR3 + CR0.PG
-  │ 2. pmm_init(): bitmap allocator over E820 RAM regions
-  │ 3. heap_init(): first-fit kernel heap on top of PMM pages
-  │ 4. fs_init(): allocate 16 PMM pages as RAM disk, format NGFS
-  │ 5. self-test: create/write/read/ls/delete files, verify data
-  │ 6. gdt_install(): kernel+user segments (DPL3) + TSS
-  │ 7. syscall_init(): int 0x80 DPL3 gate, then lidt
-  │ 8. switch_to_user(): iret into ring 3 user program
-  │    -> user calls SYS_PRINT (int 0x80) -> kernel writes to VGA
-  │    -> user calls SYS_EXIT -> kernel resumes in ring 0
-  │ 9. kernel_boot_tasks(): sched_init() (IDT+PIC+PIT), create 3 tasks,
-  │    sched_start(): iret into task 0; timer IRQ drives round-robin
-  │
-  │  On each timer tick: irq0_stub saves full register frame,
-  │  timer_isr() picks next task, swap ESP, popad + iret resumes it.
-  │
-  │  NOTE: PDE and PTE both need U/S bit set for ring-3 memory access;
-  │  user mode runs with IF=0 until the PIC is remapped in sched_init().
-  │
-  │  Build 008 ISOLATION:
-  │  - Kernel pages (code/data/VGA/kernel-stack/page-tables): U/S=0
-  │    => any ring-3 access raises #PF (hardware-enforced boundary).
-  │  - Only user code/string/stack pages are U/S=1.
-  │  - SYS_PRINT validates EBX buffer is inside a user page; passing
-  │    0xB8000 (VGA) returns -EFAULT (0xFFFFFFF2) without dereferencing it.
-  │
-  │  内存隔离加固（本补丁）：
-  │  - 用户代码独立成段：.usertext（shell_program / user_program），
-  │    .data 之后 4KB 对齐，链接器符号 kh_user_text_start/end 界定。
-  │    原来用户汇编混在 .text 里，而 .text 首页就是 0x10000，页表只能
-  │    整页授予 U/S=1 —— 内核代码页等于对 ring3 可写。
-  │  - 用户数据 .userdata 之后同样 ALIGN(4096) 才放 .bss，
-  │    否则 .userdata 那页的邻居就是页表/位图，整页授权会一起暴露。
-  │  - 页权限统一由 user_page_pte_flags() 给出（0x05 用户只读 / 0x07 用户读写），
-  │    setup_paging() 与 process.c 不再各自维护一套硬编码地址表。
-  │  - 系统调用参数校验改为「段级」：缓冲区必须完整落在
-  │    .usertext / .userdata / 用户栈 / 私有页的字节区间内，
-  │    不再按「段首所在页」放行整页。
-  │
-  │  Build 009 MULTI-PROCESS:
-  │  - process_init() builds 2 page directories, each with its own PDE[0]
-  │    page table; other PDEs copied from kernel (identity kernel map).
-  │  - Each process's private data page (virtual 0x40000) maps to a
-  │    DIFFERENT physical page ('A' / 'B').
-  │  - Same user program + same virtual address, different CR3 => different
-  │    data read.
-  │
-  │  Build 010 PREEMPTIVE PROCESS SCHEDULING:
-  │  - Each process has its OWN kernel stack + saved interrupt frame;
-  │    initial frame sets EFLAGS.IF=1 so the PIT can preempt ring 3.
-  │  - On each timer tick while in ring3: save current ESP, round-robin
-  │    to next process, switch CR3 + TSS.esp0, return next saved ESP;
-  │    irq0_stub's `popad + iret` transparently resumes that process.
-  │  - CRITICAL: irq0_stub must NOT reload DS/ES (IRET can't restore them).
-  │  - sched_init() (PIC/PIT) runs BEFORE launching user processes.
-  │  - Each process loops forever incrementing its own private counter;
-  │    both counters grow with balanced switch counts => real preemption.
-  │
-  │  Build 011 INTERACTIVE SHELL:
-  │  - keyboard_init(): IRQ1 gate (vector 33); ISR reads port 0x60 scancode,
-  │    translates set-1 make-codes to ASCII, pushes into a 64-byte ring buffer.
-  │  - irq1_stub enqueues the key and iret-returms WITHOUT rescheduling.
-  │  - New syscalls: SYS_GETC (non-blocking read), SYS_PUTC (terminal-aware
-  │    char echo), SYS_EXEC (kernel-side command interpreter).
-  │  - Process 0 = shell_program: prompt -> read char -> echo -> line buffer
-  │    -> on Enter call SYS_EXEC; supports help/ver/whoami/echo <text>.
-  │  - Process 1 stays as a background counter -> shell coexists with
-  │    preemptive multitasking. Terminal output uses a cursor with \n/\b.
-  │
-  │  Build 012 FILE I/O:
-  │  - New syscalls SYS_LS / SYS_CAT / SYS_WRITE wrap the NGFS fs_* API;
-  │    user buffers are validated with syscall_valid_user_range().
-  │  - Shell commands: ls (list dir), cat <file> (read), write <file> <text>
-  │    (create/overwrite).  write+cat round-trips real data through NGFS.
-  │  - CRITICAL: the private data page vaddr must sit ABOVE kernel .bss
-  │    and never overlap kernel stacks/user stack, or the per-process PT
-  │    remap aliases kernel globals (kputc/kprint) -> syscalls silently fail.
-  │
-  │  Build 013 NAMING + FAULT ISOLATION:
-  │  - Naming ladder lives in src/version.h (KH_VERSION / KH_SYSNAME /
-  │    KH_PRODUCT_* / KH_VENDOR_* / KH_SIGNATURE_*); uname -s == "kuiheng".
-  │  - Boot banner has two builds: dev (1 line) and release (6 lines).
-  │  - syscall_valid_user_range(): hard 4KB cap, no wrap, no cross-page
-  │    span; errors are -errno (SYS_EINVAL / SYS_EFAULT / SYS_ENOSYS).
-  │  - FD and enum indexes are range-checked at the syscall layer before
-  │    they reach fs_*.
-  │  - Vectors 0..31 get real stubs; exception_isr() checks CPL:
-  │      CPL 3 -> kill the process, free its private page, resume the next
-  │                live one (kernel keeps running);
-  │      CPL 0 -> unchanged panic path (no silent recovery on kernel bugs).
-  │  - `killbg` shell command faults process 1 on its next slice to demo it.
-  │
-  │  Build 014 SELF-HEALING RESPAWN:
-  │  - process_reset(slot) is the single reentrant primitive that rebuilds a
-  │    process's PD/PT, private page, kernel stack and initial ring3 frame;
-  │    process_init() just calls it once per slot.
-  │  - On a ring3 fault we CANNOT reset the dead slot immediately: exception
-  │    return still runs on that slot's kernel stack.  Mark respawn_pending
-  │    instead, and perform the reset on the next timer tick when we are on
-  │    another process's stack.  Then the revived slot is schedulable again.
-  │  - Status line shows `rs=` (respawn count); `killbg` now demonstrates
-  │    fault -> isolate -> auto-respawn -> resume, not permanent death.
-  │
-  │  Build 015 OBSERVABILITY:
-  │  - syscall_dispatch() bumps a per-syscall counter on EVERY call
-  │    (including unknown numbers) -> `stats` prints the audit table.
-  │  - `process_info(idx, out)` exposes a read-only snapshot (alive,
-  │    is_current, switches, respawns, last fault vec/eip) -> `ps` table.
-  │  - `uptime` = timer_ticks / 100 (PIT runs at 100Hz).
-  │  - All new syscalls are kernel read-only; no user buffer is dereferenced.
-  │
-  │  Build 017 IPC:
-  │  - One kernel-owned single-slot mailbox (64 bytes). SYS_SEND validates the
-  │    user pointer, copies in, sets valid. SYS_RECV copies out to a validated
-  │    user buffer and clears valid (consume-once).
-  │  - `say <text>` (command interpreter) posts to the slot; the background
-  │    process polls SYS_RECV each slice and SYS_PRINTs any message — the two
-  │    ring3 processes now cooperate through the kernel.
-  │  - Deliberately minimal: no queue, no blocking, no sync, lost on reboot.
-  │
-  │  Build 018 USER HEAP:
-  │  - Heap window [0xA0000, +64KB) is unmapped in each process PT at reset.
-  │    SYS_BRK(n) allocates PMM pages, installs them as user RW PTEs and
-  │    reloads CR3 to flush TLB; brk(0) queries, brk below base rejects.
-  │  - syscall_valid_user_range() accepts the heap window (unmapped pages
-  │    #PF for kernel too, so no privilege leak).
-  │  - ring3 shell demo: brk(0) -> brk(+16) -> write "HELLO" -> read back
-  │    -> SYS_PRINT.  `mem` shows per-process brk / mapped pages / used bytes.
-  │
-  │  Build 019 SHARED MEMORY:
-  │  - ONE physical page is allocated once in process_init() and mapped at
-  │    0xB0000 (U/S=1 RW) in EVERY process PT.  Two ring3 processes write
-  │    different bytes / a shared counter with plain memory ops — zero
-  │    syscalls, zero copies (contrast the Build 017 kernel-copied mailbox).
-  │  - `shm` reads the kernel identity view of that same page and prints
-  │    both writers' markers + the counter as proof of true sharing.
-  │
-  │  Build 020 SELFTEST:
-  │  - `selftest` runs 7 subsystem checks in-kernel: PMM free pages, heap
-  │    alloc/write/read/free, NGFS temp-file CRUD, IPC send/recv round-trip,
-  │    brk grow-by-one-page then shrink, shared page + 2 live procs, and
-  │    round-robin scheduling counters.  All side effects are undone.
-  │  - Prints a per-check [PASS]/[FAIL] table + total; this build's own
-  │    selftest caught an over-strict page-count assertion during dev.
-  │
-  │  Build 021 MILLISECOND SLEEP:
-  │  - SYS_SLEEP(ms) busy-waits PIT ch2 (1..5000ms cap).  Private PIT-ch2
-  │    helper in syscall.c — deliberately NOT reusing kernel.c's banner
-  │    delay, whose framebuffer sha256 is CI-locked.
-  │  - int 0x80 gates clear IF, so no IRQ0 fires mid-syscall: timer_ticks
-  │    freezes and the scheduler is suspended for the pause (busy-wait cost).
-  │  - Audit slots grew 16 -> 32 (SYS_SLEEP=15 filled the old table).
-  │  - Corrected stale CI text "dead process never respawns" -> self-healing.
-```
+两段式引导：BIOS/MBR 把引导扇区载到 `0x7C00`，切保护模式后跳进 `kernel_entry.asm`；
+UEFI 路径由 `uefi/` 的 PE32+ 应用建好 GOP 帧缓冲与内存图、`ExitBootServices` 后交棒给同一个 `_kernel_entry`。
+内核启动顺序为 分页 → PMM → 内核堆 → NGFS → 自检 → GDT/TSS → `int 0x80` 门 → ring3 → 调度器；
+Build 008–021 的地址空间隔离、多进程、抢占调度、文件 I/O、自愈重生、可观测性、IPC、用户堆、共享内存、
+自检、毫秒休眠逐一记录在 **[docs/ARCHITECTURE.md](docs/ARCHITECTURE.md)**（含完整 ASCII 引导图与逐 Build 备注，
+正文与原 README 逐字一致）。
 
 ## Repository Layout
+
+（下面第一段是原样保留的历史树形说明；第二段补上它没列到、但仓库里确实存在的目录与文件。）
 
 ```
 kuiheng-kernel/
@@ -398,6 +210,50 @@ kuiheng-kernel/
 └── README.zh-CN.md        # 简体中文
 ```
 
+原树未列出、但仓库中实际存在的部分（2026-12-22 对照 `master` 核对）：
+
+```text
+kuiheng-kernel/
+├── src/                  # 旧树未列出的源文件
+│   ├── bootinfo.h        # 引导信息结构（BIOS 与 UEFI 交接）
+│   ├── fbcon.c / .h      # 线性帧缓冲控制台（UEFI GOP）
+│   ├── fbcon_glyphs.h    # fbcon 字形位图（生成）
+│   ├── txtfont.c / .h    # VGA 文本模式字体 + CJK 双单元格回退
+│   ├── txtfont_glyphs.h  # 16×16 CJK 字形数据（生成）
+│   ├── gfx.c / .h        # VGA mode 13h 横幅渲染
+│   └── gfxfont.c / .h    # 横幅字体数据（生成）
+├── scripts/
+│   ├── check-changeset.sh    # Build 号 / no-build 声明 / 契约交叉校验
+│   ├── pr-size-check.sh      # PR 体积分级
+│   └── api-diff.sh           # 对外接口差异导出
+├── tools/
+│   ├── ci/check-build-contract.sh    # BUILD_LOG.md 契约块三行校验
+│   ├── ci/repro_debian12.sh          # debian:12 可复现构建
+│   ├── verify/                       # boot_verify.py / uefi_verify.py / efi_verify.py / kb_test.py / hmp.py
+│   ├── fbgen/gen_fbcon_glyphs.py
+│   └── gfxfont/01_rasterize.py, 02_emit_c.py
+├── docs/                 # 旧树只写了 "VISION + build screenshots"，实际还有：
+│   ├── ARCHITECTURE.md / BUILD-VERIFICATION.md     # 本次从 README 迁出
+│   ├── UEFI-BOOT.md / architecture-boundaries.md
+│   ├── REAL-HARDWARE-VERIFICATION.md               # 真机验证清单（尚未执行）
+│   ├── testing-strategy.md / tech-debt.md / release-checklist.md / code-review-prompt.md
+│   ├── engineering/      # branch-archive / change-policy / pilot-report
+│   ├── requirements/ adr/ observability/ postmortem/    # 模板与专项
+│   ├── build-0NN-screenshot.png     # 001–012、014–021 的 QEMU 截图（013 无图）
+│   └── build-016-timing.txt         # 016 的时序原始记录
+├── .github/
+│   ├── workflows/change-policy.yml                  # PR 门禁 change policy gate
+│   ├── workflows/kuiheng-build013-uefi.yml          # 构建 + OVMF 启动验证
+│   ├── workflows/kuiheng-build013-legacy-replay.yml # 补丁回放 + 可复现性
+│   └── pull_request_template.md
+├── .kuiheng-ci/          # CI 分块脚本 chunk-00 … chunk-11
+├── .gitignore
+├── BUILD_LOG.md          # Build 契约唯一机读事实源（014 起）
+├── BUILD_POLICY.md       # Build 准入规则
+└── CONTRIBUTING.md       # 贡献流程
+```
+
+
 ## Tech Stack
 
 | Layer | Choice |
@@ -421,7 +277,7 @@ kuiheng-kernel/
 | Shell | Interactive ring3 line editor + kernel command interpreter |
 | File I/O syscalls | SYS_LS / SYS_CAT / SYS_WRITE over NGFS |
 | Test environment | QEMU |
-| Initial architecture | x86 (RISC-V / ARM planned) |
+| Initial architecture | x86 only（i386 内核 + PE32+ UEFI 应用）；RISC-V / ARM 不在当前阶段计划内（见 docs/VISION.md） |
 
 ## Build Log
 
@@ -458,6 +314,49 @@ this policy and are recorded in the table above only.
 从 Build 014 起，契约块统一存放在 **[BUILD_LOG.md](BUILD_LOG.md)**（唯一机读事实源），
 本 README 只保留上面的 Build 总表，不重复存放契约块：
 `tools/ci/check-build-contract.sh` 与 `scripts/check-changeset.sh` 均以 `BUILD_LOG.md` 为准。
+
+分支保护：`master` 要求一切改动走 PR，且必须通过状态检查 **`change policy gate`**
+（[`.github/workflows/change-policy.yml`](.github/workflows/change-policy.yml)）。
+
+三个 CI workflow：
+
+| Workflow | 作用 |
+|----------|------|
+| `.github/workflows/change-policy.yml` | 治理门禁：改动分级、Build 号 / `no-build:` 声明、契约交叉校验、PR 体积 |
+| `.github/workflows/kuiheng-build013-uefi.yml` | 构建 + QEMU/OVMF 双路径启动验证 |
+| `.github/workflows/kuiheng-build013-legacy-replay.yml` | 补丁回放与可复现性（debian:12） |
+
+纯文档改动可在 PR 描述里声明 `no-build: <理由>` 免发 Build 号；触及代码路径则必须发号并在 `BUILD_LOG.md` 补契约块。
+
+## Documentation map
+
+| 我想知道 | 去哪里 |
+|----------|--------|
+| 内核怎么起来的、每个 Build 改了什么 | [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) |
+| 产物多大、CI 怎么验的、引导页时序 | [docs/BUILD-VERIFICATION.md](docs/BUILD-VERIFICATION.md) |
+| 什么才算一个 Build、怎么发号 | [BUILD_POLICY.md](BUILD_POLICY.md) / [BUILD_LOG.md](BUILD_LOG.md) |
+| 改动分级与 PR 门禁 | [docs/engineering/change-policy.md](docs/engineering/change-policy.md) |
+| 已归档分支与 tag | [docs/engineering/branch-archive.md](docs/engineering/branch-archive.md) |
+| UEFI 路径怎么跑 | [docs/UEFI-BOOT.md](docs/UEFI-BOOT.md) |
+| 内核与用户态边界 | [docs/architecture-boundaries.md](docs/architecture-boundaries.md) |
+| 真机验证查到哪一步 | [docs/REAL-HARDWARE-VERIFICATION.md](docs/REAL-HARDWARE-VERIFICATION.md) |
+| 产品定位与路线 | [docs/VISION.md](docs/VISION.md) |
+| 怎么参与 | [CONTRIBUTING.md](CONTRIBUTING.md) |
+
+## License
+
+**尚未确定（Not decided yet）。** 仓库当前没有任何 `LICENSE` 文件，按 GitHub 的默认含义即保留所有权利
+（All Rights Reserved）。在许可证落定前，请不要假定可以复制、分发或商用本仓库的代码。
+许可证选型是 Build 阶段的阻塞项之一，落定后会在此处与仓库根目录同步更新。
+
+## Contributing
+
+- 贡献流程与 PR 模板：[CONTRIBUTING.md](CONTRIBUTING.md) / [.github/pull_request_template.md](.github/pull_request_template.md)
+- 什么才算一个 Build：[BUILD_POLICY.md](BUILD_POLICY.md)
+- 改动分级与门禁清单：[docs/engineering/change-policy.md](docs/engineering/change-policy.md)
+- 已归档分支与对应 tag：[docs/engineering/branch-archive.md](docs/engineering/branch-archive.md)
+
+`master` 受分支保护，不接受直接推送。
 
 ## Vision
 
