@@ -98,6 +98,19 @@ ADR-0001 已将仓库许可证定为 MIT，根目录 `LICENSE` 落地，README �
 
 3. `tools/ci/check-build-contract.sh --no-build` 在目录名符合 `${SYSNAME}-kernel` 约定时返回 `✅ BUILD CONTRACT PASS`。
 
+### 可执行位修复
+
+首次 CI 运行在「Build 契约校验」步骤以 `exit code 126`（`Permission denied`）失败。根因：最初用 Git Data API 批量提交时未显式指定 `mode`，GitHub 默认按 `100644` 建立 tree entry，导致仓库中 4 个原为 `100755` 的脚本丢失可执行位：
+
+| 文件 | 原 mode | 误置 mode |
+| --- | --- | --- |
+| `scripts/api-diff.sh` | 100755 | 100644 |
+| `scripts/pr-size-check.sh` | 100755 | 100644 |
+| `tools/ci/check-build-contract.sh` | 100755 | 100644 |
+| `tools/ci/repro_debian12.sh` | 100755 | 100644 |
+
+已按 `master` 原 mode 恢复为 `100755`，blob 内容不变（仅改 mode，零内容变更）。
+
 ### 仍未执行
 
 - `tools/verify/boot_verify.py`（QEMU 实机 boot）：沙箱无 `qemu-system-i386`，由上述字节同一性证据替代。
@@ -114,3 +127,4 @@ ADR-0001 已将仓库许可证定为 MIT，根目录 `LICENSE` 落地，README �
 1. `src/txtfont_glyphs.h` 的生成器 `/tmp/g12/gen_txtfont.py` 不在仓库内，后续重跑该脚本会覆盖掉 SPDX 头。建议后续把该生成器收入 `tools/txtfont/` 并同步模板。
 2. 本 ADR 未覆盖 `docs/**` 与 Markdown 文档，若将来要求文档也带 SPDX，需另行决策。
 3. 未做 `SPDX-FileCopyrightText`，版权归属仍以 `LICENSE` 与 ADR-0001 为唯一事实源。
+4. 用 Git Data API 建 tree 时必须显式携带 `mode`。省略时 GitHub 按 `100644` 处理，会把脚本的可执行位静默抹掉；此类回归不体现在 diff 内容里，只有真正执行脚本时才会以 `Permission denied` 暴露，纯注释类批量改动尤其容易踩到。
