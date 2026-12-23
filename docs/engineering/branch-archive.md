@@ -16,7 +16,23 @@
 删除分支不会删除已合并的 commit，也不影响 tag；tag 本身是唯一能保证该 head 不被 GC 回收的手段，
 因此**打 tag 是删分支的前置条件**，顺序不可颠倒。
 
-## 二、已归档分支（2026-12-22）
+## 二、已归档分支（2026-12-23）
+
+> 本批为 SPDX 头治理收尾后剩余的 3 条已合并残留分支。取证口径：对每条分支取完整 tree，
+> 与 `master` 逐 blob SHA 比对「仅分支存在 / 同路径内容不同 / 仅 mode 不同」三类；
+> 再取该分支对应 PR 的 squash 提交 tree，核对分支侧改动文件是否被完整采纳。
+
+| 分支 | head commit | 归档 tag | 对应 PR | 与 master 的差异 | 处置 |
+| --- | --- | --- | --- | --- | --- |
+| `docs/readme-split-bilingual` | `9195da50607144f734223ed65d283d9d19297272` | `archive/docs-readme-split-bilingual` | #8（已合并） | 独有文件 0；6 个改动文件全部被 squash 提交 `86940d6` 采纳，其中 `README.md` / `README.zh-CN.md` 在 master 上已被后续版本取代 | 删除 |
+| `chore/license-mit` | `8a936899dbcc30a6be88b43267698f2356efb0f0` | `archive/chore-license-mit` | #9（已合并） | 独有文件 0；`LICENSE`、`docs/adr/0001-license-mit.md` 与 master blob 完全一致，其余差异为加 SPDX 头之前的旧版内容 | 删除 |
+| `chore/spdx-headers` | `3145da176e033f4ceec8833f43283f195e16783f` | `archive/chore-spdx-headers` | #10（已合并） | 独有文件 0；与 master 逐 blob 完全一致（内容差异 0、mode 差异 0、ahead 的 3 个提交已被 squash 收敛） | 删除 |
+
+本批结论：三条分支均**没有 master 未覆盖的独有内容**，因此不存在需要搬运到主分支的文件；
+按「先打归档 tag 固化 head、再把本表合入 master、最后删除分支」的顺序处置，
+head 的可达性由 `archive/*` 轻量 tag 保证。
+
+## 三、已归档分支（2026-12-22）
 
 > 汇总原则：同一批次内**所有**待删分支（含刚合并的 PR 源分支）都先取证、再打 tag、登记入表，最后统一删除。
 
@@ -34,15 +50,18 @@
 `build013-0001-0012` 的历史补丁由 `kuiheng-build013-legacy-replay.yml`（只挂 `workflow_dispatch`）负责重放验证，
 其 legacy workflow 不再参与主线构建。
 
-## 三、归档后的预期状态
+## 四、归档后的预期状态
 
 - 远端仅保留 `master` 一条长期分支，外加 PR 期间的临时分支。
 - 归档 tag 可在任意时刻取回完整历史：
   `git fetch --tags && git switch --detach archive/docs-governance-stage1`。
 - 复核入口：`GET /repos/wang-sunyang/kuiheng-kernel/branches` 应只剩 `master`；
-  `GET /repos/wang-sunyang/kuiheng-kernel/tags` 应含上述四个 `archive/*`。
+  `GET /repos/wang-sunyang/kuiheng-kernel/tags` 应含全部九条 `archive/*`：
+  `archive/docs-governance-stage1`、`archive/chore-governance-stage2`、`archive/docs-governance-stage3`、
+  `archive/build013-0001-0012`、`archive/chore-build-contract-source`、`archive/docs-branch-archive`、
+  `archive/docs-readme-split-bilingual`、`archive/chore-license-mit`、`archive/chore-spdx-headers`。
 
-## 四、新增归档时的写法
+## 五、新增归档时的写法
 
 1. 记录分支名、head commit（40 位全 SHA）、tag 名、对应 PR 号、与 master 的差异结论、处置动作；
 2. 先建 tag，`GET /git/ref/tags/<tag>` 回读确认指向正确 commit；
