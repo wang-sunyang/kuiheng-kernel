@@ -42,9 +42,9 @@ head 的可达性由 `archive/*` 轻量 tag 保证。
 
 | 分支 | head commit | 归档 tag | 对应 PR | 与 master 的差异 | 处置 |
 | --- | --- | --- | --- | --- | --- |
-| `docs/archive-anchor-backfill` | `31ad5a0b9d9b5e06180ac0cacfba14dee0ecf269` | `archive/docs-archive-anchor-backfill` | #13（已合并） | 独有文件 0；本表自身改动已由 PR #13 squash 采纳并与 master 逐 blob 一致；其余差异为分叉点旧版（PR #14 前的双语 README、Build 021、001–012 旧表行），属 master 有意替换的历史形态，分支侧无 master 未覆盖的新内容 | 已打 tag，分支待删除 |
-| `docs/changelog-v1-0-0` | `952e3944074a5b4af4fa6de13a2c7e85008fe636` | `archive/docs-changelog-v1-0-0` | #14（已合并） | 独有文件 0；`CHANGELOG.md` 与双语 README 的 PR #14 版已 squash 进 master，master 其后追加 Build 022 内容；分支侧保留 PR #15 之前的旧版，无新内容 | 已打 tag，分支待删除 |
-| `feat/build-022-address-space-isolation` | `ec1fc8b8652dcf4f4cbfbd0d1119c523fb65cd4f` | `archive/feat-build-022-address-space-isolation` | #15（已合并） | 独有文件 0；与 master 逐 blob **完全一致**（120 个 blob，内容差异 0、mode 差异 0），`100755` 四个脚本可执行位一致，squash 后完全收敛 | 已打 tag，分支待删除 |
+| `docs/archive-anchor-backfill` | `31ad5a0b9d9b5e06180ac0cacfba14dee0ecf269` | `archive/docs-archive-anchor-backfill` | #13（已合并） | 独有文件 0；本表自身改动已由 PR #13 squash 采纳并与 master 逐 blob 一致；其余差异为分叉点旧版（PR #14 前的双语 README、Build 021、001–012 旧表行），属 master 有意替换的历史形态，分支侧无 master 未覆盖的新内容 | 已删除（tag 固化） |
+| `docs/changelog-v1-0-0` | `952e3944074a5b4af4fa6de13a2c7e85008fe636` | `archive/docs-changelog-v1-0-0` | #14（已合并） | 独有文件 0；`CHANGELOG.md` 与双语 README 的 PR #14 版已 squash 进 master，master 其后追加 Build 022 内容；分支侧保留 PR #15 之前的旧版，无新内容 | 已删除（tag 固化） |
+| `feat/build-022-address-space-isolation` | `ec1fc8b8652dcf4f4cbfbd0d1119c523fb65cd4f` | `archive/feat-build-022-address-space-isolation` | #15（已合并） | 独有文件 0；与 master 逐 blob **完全一致**（120 个 blob，内容差异 0、mode 差异 0），`100755` 四个脚本可执行位一致，squash 后完全收敛 | 已删除（tag 固化） |
 
 本批结论：三条分支均**没有 master 未覆盖的独有内容**（其中 Build 022 分支与 master 完全一致），
 三个 `archive/*` 轻量 tag 均已回读确认指向删除前 branch head commit，删除分支不产生内容损失。
@@ -73,12 +73,13 @@ head 的可达性由 `archive/*` 轻量 tag 保证。
 - 归档 tag 可在任意时刻取回完整历史：
   `git fetch --tags && git switch --detach archive/docs-governance-stage1`。
 - 复核入口：`GET /repos/wang-sunyang/kuiheng-kernel/branches` 应只剩 `master`；
-  `GET /repos/wang-sunyang/kuiheng-kernel/tags` 应含全部十五条 `archive/*`：
+  `GET /repos/wang-sunyang/kuiheng-kernel/tags` 应含全部十六条 `archive/*`：
   `archive/docs-governance-stage1`、`archive/chore-governance-stage2`、`archive/docs-governance-stage3`、
   `archive/build013-0001-0012`、`archive/chore-build-contract-source`、`archive/docs-branch-archive`、
   `archive/docs-branch-archive-batch`、`archive/docs-readme-split-bilingual`、`archive/chore-license-mit`、
   `archive/chore-spdx-headers`、`archive/docs-branch-archive-batch2`、`archive/docs-branch-archive-batch3`、
-  `archive/docs-archive-anchor-backfill`、`archive/docs-changelog-v1-0-0`、`archive/feat-build-022-address-space-isolation`。
+  `archive/docs-archive-anchor-backfill`、`archive/docs-changelog-v1-0-0`、`archive/feat-build-022-address-space-isolation`、
+  `archive/docs-archive-registry-2026-12-23`。
 
 ## 六、补录记录
 

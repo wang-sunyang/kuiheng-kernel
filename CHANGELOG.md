@@ -212,4 +212,3 @@ checkable and revertible.
 - No real-hardware release; real-hardware verification blocks releases only, not PRs.
 - Public wording is frozen: no "microkernel", no "isolation" claims until independent address
   spaces, IPC and crash-restart are all verified.
-*（内容由AI生成，仅供参考）*

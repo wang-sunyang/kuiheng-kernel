@@ -1,14 +1,3 @@
----
-AIGC:
-    Label: "1"
-    ContentProducer: 001191440300708461136T1XGW3
-    ProduceID: ba89e2f233ef3708dee31ea6faa51e09_c56c769cfedc11f192fc5254008d8a86
-    ReservedCode1: sSux/a6Jijt+RxIbNYj5f6KzqfDWQCdX9bVsCPUOKfgi4vgYQRTVdlP6nI3b5xI4jc1oorMcdTJ1YApGD6JgQgZ2gaZjQ9ZbZbALG4dm+tCtvJXogMEQYZCCCCiIMZU6DhKE/nW48hodK6md7OhgbW90M4xfSH3L+um1JyWWzr3cvoF+SVXQ7atuO7g=
-    ContentPropagator: 001191440300708461136T1XGW3
-    PropagateID: ba89e2f233ef3708dee31ea6faa51e09_c56c769cfedc11f192fc5254008d8a86
-    ReservedCode2: sSux/a6Jijt+RxIbNYj5f6KzqfDWQCdX9bVsCPUOKfgi4vgYQRTVdlP6nI3b5xI4jc1oorMcdTJ1YApGD6JgQgZ2gaZjQ9ZbZbALG4dm+tCtvJXogMEQYZCCCCiIMZU6DhKE/nW48hodK6md7OhgbW90M4xfSH3L+um1JyWWzr3cvoF+SVXQ7atuO7g=
----
-
 # ADR-0003：地址空间隔离最小可验证切片（阶段 A1）
 
 - 状态：已接受
@@ -144,4 +133,3 @@ AIGC:
 - 隔离强度目前只覆盖「私有页不同 + 共享页相同 + 跨空间写不串」，未覆盖越权访问内核页的 fault 验证，
   后者属阶段 A2。
 - 对外口径继续保持冻结：本 ADR 完成后可以说「隔离切片已可验证」，仍不能说「已实现隔离」。
-*（内容由AI生成，仅供参考）*
