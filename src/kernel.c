@@ -1,3 +1,4 @@
+/* SPDX-License-Identifier: MIT */
 /* ============================================================
  *  夔衡 Kuiheng - C kernel core
  *  Build 007: Ring 3 user mode + system calls

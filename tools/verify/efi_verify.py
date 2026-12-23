@@ -1,4 +1,5 @@
 #!/usr/bin/env python3
+# SPDX-License-Identifier: MIT
 """校验 UEFI 引导程序的 PE32+ 结构（Build 13）
 
 纯静态检查：不依赖固件、不依赖 QEMU，纯解析 PE 头。

@@ -1,3 +1,4 @@
+; SPDX-License-Identifier: MIT
 ; ============================================================
 ;  夔衡 Kuiheng - System call assembly layer
 ;  Build 007: Ring 3 user mode

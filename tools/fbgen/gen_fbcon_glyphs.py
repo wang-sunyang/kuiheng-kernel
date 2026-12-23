@@ -1,4 +1,5 @@
 #!/usr/bin/env python3
+# SPDX-License-Identifier: MIT
 # ============================================================
 #  夔衡 Kuiheng - GOP framebuffer console 8x16 ASCII 字库生成器
 #
@@ -53,6 +54,7 @@ def glyph_rows(font, ch):
 def main():
     font = load_font()
     out = []
+    out.append("/* SPDX-License-Identifier: MIT */")
     out.append("/* 自动生成，勿手改。/tools/fbgen/gen_fbcon_glyphs.py")
     out.append(" *")
     out.append(" *  fbcon 8x16 ASCII 点阵（0x20..0x7E），DejaVu Sans Mono 光栅化。")

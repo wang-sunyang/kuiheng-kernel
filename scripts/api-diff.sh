@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# SPDX-License-Identifier: MIT
 # 夔衡 Kuiheng — 系统调用 ABI 差异检查
 #
 # 范围（刻意收窄）：只比对 src/syscall.h 中 #define SYS_<NAME> <number> 的

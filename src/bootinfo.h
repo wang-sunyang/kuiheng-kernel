@@ -1,3 +1,4 @@
+/* SPDX-License-Identifier: MIT */
 /* ============================================================
  *  夔衡 Kuiheng - 引导信息块（bootloader -> kernel ABI）
  *  UEFI 引导

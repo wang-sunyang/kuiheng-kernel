@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# SPDX-License-Identifier: MIT
 # ============================================================
 #  夔衡 Kuiheng — 逐字节可复现构建校验（Debian 12 固定工具链）
 #

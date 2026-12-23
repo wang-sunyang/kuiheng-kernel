@@ -1,4 +1,5 @@
 #!/usr/bin/env python3
+# SPDX-License-Identifier: MIT
 """夔衡 Kuiheng — 真键盘（PS/2 scancode）全量对照测试
 
 sendkey 产生真实键盘事件（走 PS/2 控制器，不是 keyboard_inject），

@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# SPDX-License-Identifier: MIT
 # 夔衡 Kuiheng — 变更策略门禁（阶段 2）
 #
 # 依据：docs/engineering/change-policy.md 第三节「门禁清单」与第一节「改动分级」。

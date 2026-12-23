@@ -1,3 +1,4 @@
+/* SPDX-License-Identifier: MIT */
 /* ============================================================
  *  夔衡 Kuiheng - Process / address-space interface
  *  Build 010: Preemptive multi-process scheduling

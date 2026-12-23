@@ -1,3 +1,4 @@
+; SPDX-License-Identifier: MIT
 ; ============================================================
 ;  夔衡 Kuiheng - 32-bit entry point
 ;  Build 002: Protected Mode kernel entry

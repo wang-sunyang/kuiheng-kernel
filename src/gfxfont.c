@@ -1,3 +1,4 @@
+/* SPDX-License-Identifier: MIT */
 /* 自动生成：引导页点阵字模与文案码位表。改文案要重跑 tools/gfxfont/gen_gfxfont.py。 */
 #include "gfxfont.h"
 

@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# SPDX-License-Identifier: MIT
 # 夔衡 Kuiheng — PR 体积软阈值检查
 #
 # 依据：docs/engineering/change-policy.md 第二节「软阈值」。
