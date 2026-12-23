@@ -1,14 +1,19 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: MIT
-"""glyphs.json + 逐字锁定的文案 -> src/gfxfont.c
+"""glyphs.json + 逐字锁定的文案 -> src/gfxfont.c 与配套 src/gfxfont.h
 
-    python3 tools/gfxfont/02_emit_c.py [glyphs.json] [src/gfxfont.c]
+    python3 tools/gfxfont/02_emit_c.py [glyphs.json] [src/gfxfont.c] [src/gfxfont.h]
+
+第三个参数省略时，头文件写到第二个参数所在目录下的 gfxfont.h（即与 .c 同目录），
+不再使用任何写死的绝对路径。
 """
-import json, textwrap
+import json, os, textwrap
 
 import sys
 GEN = sys.argv[1] if len(sys.argv) > 1 else "glyphs.json"
 OUT = sys.argv[2] if len(sys.argv) > 2 else "src/gfxfont.c"
+H_PATH = (sys.argv[3] if len(sys.argv) > 3
+          else os.path.join(os.path.dirname(OUT) or ".", "gfxfont.h"))
 G = json.load(open(GEN))
 WIDE, NARROW = G["wide"], G["narrow"]
 
@@ -77,7 +82,9 @@ H.append("extern const kh_banner_line_t kh_banner_lines[];")
 H.append("extern const int kh_banner_line_count;")
 H.append("")
 H.append("#endif /* KH_GFXFONT_H */")
-open("/tmp/p7/src/gfxfont.h","w").write("\n".join(H)+"\n")
+os.makedirs(os.path.dirname(H_PATH) or ".", exist_ok=True)
+open(H_PATH,"w").write("\n".join(H)+"\n")
+print("written:", OUT, H_PATH)
 
 C=[]
 C.append("/* SPDX-License-Identifier: MIT */")
