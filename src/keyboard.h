@@ -1,3 +1,4 @@
+/* SPDX-License-Identifier: MIT */
 /* ============================================================
  *  夔衡 Kuiheng - PS/2 keyboard interface
  *  Build 011: Interactive user-mode shell

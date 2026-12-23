@@ -1,3 +1,4 @@
+/* SPDX-License-Identifier: MIT */
 /* ============================================================
  *  夔衡 Kuiheng - Kernel heap interface
  *  Build 004

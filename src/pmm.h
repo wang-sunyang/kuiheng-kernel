@@ -1,3 +1,4 @@
+/* SPDX-License-Identifier: MIT */
 /* ============================================================
  *  夔衡 Kuiheng - Physical Memory Manager interface
  *  Build 004

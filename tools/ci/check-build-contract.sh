@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# SPDX-License-Identifier: MIT
 # ============================================================
 #  夔衡 Kuiheng — Build 准入契约校验
 #

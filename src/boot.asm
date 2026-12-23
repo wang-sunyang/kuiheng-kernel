@@ -1,3 +1,4 @@
+; SPDX-License-Identifier: MIT
 ; ============================================================
 ;  夔衡 Kuiheng - Stage 1 Bootloader
 ;  Build 002: Real Mode -> 32-bit Protected Mode

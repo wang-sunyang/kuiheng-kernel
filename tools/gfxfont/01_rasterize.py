@@ -1,4 +1,5 @@
 #!/usr/bin/env python3
+# SPDX-License-Identifier: MIT
 """把引导页文案里的每个字光栅化成 1 bit 点阵 -> glyphs.json
 
 依赖：ImageMagick 6/7 的 convert、Noto Sans CJK SC、DejaVu Sans Mono。

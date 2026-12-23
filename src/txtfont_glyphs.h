@@ -1,3 +1,4 @@
+/* SPDX-License-Identifier: MIT */
 /* 自动生成，勿手改。/tmp/g12/gen_txtfont.py
  *
  *  文本模式（VGA 03h / 8x16 字库）兜底字形，取自 GNU Unifont 15.0.01

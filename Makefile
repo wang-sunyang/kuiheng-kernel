@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: MIT
 # ============================================================
 #  夔衡 Kuiheng - 构建脚本
 #  Build 013: 命名分层 (nightglean / 夔衡 Kuiheng) + 用户态崩溃隔离

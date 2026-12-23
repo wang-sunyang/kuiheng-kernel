@@ -1,3 +1,4 @@
+/* SPDX-License-Identifier: MIT */
 /* 自动生成，勿手改。/tools/fbgen/gen_fbcon_glyphs.py
  *
  *  fbcon 8x16 ASCII 点阵（0x20..0x7E），DejaVu Sans Mono 光栅化。

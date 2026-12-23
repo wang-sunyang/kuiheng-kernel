@@ -1,4 +1,5 @@
 #!/usr/bin/env python3
+# SPDX-License-Identifier: MIT
 """夔衡 Kuiheng — UEFI 引导验收（Build 13）
 
 和 boot_verify.py 的分工：

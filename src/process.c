@@ -1,3 +1,4 @@
+/* SPDX-License-Identifier: MIT */
 /* ============================================================
  *  夔衡 Kuiheng - Processes with independent address spaces
  *  Build 010: Preemptive multi-process scheduling

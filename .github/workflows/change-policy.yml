@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: MIT
 name: change policy gate
 
 # 依据 docs/engineering/change-policy.md 第三节「门禁清单」。

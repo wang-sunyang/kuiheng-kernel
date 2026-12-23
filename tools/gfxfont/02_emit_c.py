@@ -1,4 +1,5 @@
 #!/usr/bin/env python3
+# SPDX-License-Identifier: MIT
 """glyphs.json + 逐字锁定的文案 -> src/gfxfont.c
 
     python3 tools/gfxfont/02_emit_c.py [glyphs.json] [src/gfxfont.c]
@@ -27,6 +28,7 @@ for s,_ in LINES:
         elif ch not in WIDE and ch not in NARROW: raise SystemExit("MISSING GLYPH %r"%ch)
 
 H=[]
+H.append("/* SPDX-License-Identifier: MIT */")
 H.append("/* ============================================================")
 H.append(" *  夔衡 Kuiheng - 图形模式引导页字模 (Build 013 / 0007)")
 H.append(" *")
@@ -78,6 +80,7 @@ H.append("#endif /* KH_GFXFONT_H */")
 open("/tmp/p7/src/gfxfont.h","w").write("\n".join(H)+"\n")
 
 C=[]
+C.append("/* SPDX-License-Identifier: MIT */")
 C.append("/* 自动生成：引导页点阵字模与文案码位表。改文案要重跑 tools/gfxfont/gen_gfxfont.py。 */")
 C.append("#include \"gfxfont.h\"")
 C.append("")

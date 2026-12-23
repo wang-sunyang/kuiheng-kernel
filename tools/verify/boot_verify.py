@@ -1,4 +1,5 @@
 #!/usr/bin/env python3
+# SPDX-License-Identifier: MIT
 """夔衡 Kuiheng — 上机自动验收（本地与 GitHub Actions 同一套脚本）
 
     python3 tools/verify/boot_verify.py --img build/kuiheng.img --work /tmp/vd --expect dev

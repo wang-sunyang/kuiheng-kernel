@@ -1,4 +1,5 @@
 #!/usr/bin/env python3
+# SPDX-License-Identifier: MIT
 """夔衡 Kuiheng — QEMU/HMP 最小驱动（仅验证用，不参与内核构建）
 
   * cmd()     HMP 命令，读到 "(qemu) " 为止

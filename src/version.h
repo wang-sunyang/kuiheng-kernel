@@ -1,3 +1,4 @@
+/* SPDX-License-Identifier: MIT */
 /* ============================================================
  *  夔衡 Kuiheng - 版本与命名常量（唯一真源）
  *  Build 013: naming ladder + version single source of truth
