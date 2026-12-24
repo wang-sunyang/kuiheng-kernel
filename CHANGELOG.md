@@ -59,7 +59,7 @@
   `LICENSE` 纳入 `GOV_PREFIXES` 治理路径分类。此前仓库无许可证文件。
 - 源文件统一 **SPDX 许可证头**（ADR-0002）：`src/`、`uefi/`、`tools/`、`scripts/`
   与 3 个 workflow 共 55 个文件覆盖；生成文件采用「生成器模板 + 生成结果」双写。
-- Build 契约事实源从 `README.md` 迁至 `BUILD_LOG.md`（Build 014 起），
+- Build 契约事实源从 `README.md` 迁至 `BUILD_LOG.md`（Build 013 起；原文误记为 014，2026-12-24 按 `BUILD_LOG.md` 实际含 `#### Build 013` 契约块校正），
   `README.md` 只保留 Build 总表与指向链接，`README.zh-CN.md` 同步。
 - **构建记录滚动窗口**：`README.md` / `README.zh-CN.md` 的 Build 表改为只保留最近 10 个 Build，
   原先持续增长的 001–012 行移入本文件「Build 归并表」；两份 README 均写明旋转规则与历史去处，
@@ -160,7 +160,8 @@ checkable and revertible.
   `LICENSE` classified as a governance path in `GOV_PREFIXES`.
 - **SPDX headers** on all sources (ADR-0002): 55 files across `src/`, `uefi/`, `tools/`, `scripts/`
   and 3 workflows; generated files use "generator template + generated result" dual write.
-- Build contract source moved from `README.md` to `BUILD_LOG.md` (since Build 014); the READMEs keep
+- Build contract source moved from `README.md` to `BUILD_LOG.md` (since Build 013; this line said 014
+  until 2026-12-24, when `BUILD_LOG.md` was found to already carry a complete `#### Build 013` contract block); the READMEs keep
   only the Build table and a link.
 - **Rolling window for the Build table**: the Build tables in `README.md` / `README.zh-CN.md` keep only
   the latest 10 Builds; the ever-growing rows 001–012 moved into the roll-up table in this file. Both

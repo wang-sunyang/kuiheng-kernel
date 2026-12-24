@@ -13,7 +13,7 @@
 
 > 本节记录的是 **Build 013** 在两条引导路径上的验证：EFI 应用 + BIOS/MBR 与 UEFI/GOP。
 > 这里的产物数字取自含 UEFI 构建的当前树（1 boot + 128 kernel sectors）。
-> Build 014–021 的验收记录按政策存放在 [BUILD_LOG.md](../BUILD_LOG.md)，本节不重复。
+> Build 013–022 的验收记录按政策存放在 [BUILD_LOG.md](../BUILD_LOG.md)，本节不重复。
 
 | Check | Result |
 |-------|--------|

@@ -77,7 +77,7 @@ kuiheng
 | 项目 | 现状 |
 |------|------|
 | 最新公开 Build | **022**（2026-12-23）— 地址空间隔离切片：`iso` 打印两进程 CR3、PDE0 页表与私有/共享页物理页，并做一次可复原的跨空间写；`selftest` 增至 8 项 |
-| Build 契约事实源 | [BUILD_LOG.md](BUILD_LOG.md) — 自 Build 014 起，每个公开 Build 必须含「主题 / 验收 / 已知限制」三行 |
+| Build 契约事实源 | [BUILD_LOG.md](BUILD_LOG.md) — 自 Build 013 起，每个公开 Build 必须含「主题 / 验收 / 已知限制」三行 |
 | 最近一次完整双路径启动验证 | **Build 013** — BIOS/MBR（VGA 文本）与 UEFI/GOP（线性帧缓冲）两条路径均在 QEMU 下通过 |
 | 真机 | **仍未验证** — BIOS 路径是 `org 0x7C00` 的 16 位实模式引导扇区，需要 CSM/Legacy Boot；UEFI 路径是 `uefi/` 下的 PE32+，只在 OVMF 上验证过 |
 | CI | ubuntu-24.04；可复现性用 debian:12（gcc 12.2.0, GNU ld 2.40） |
@@ -164,7 +164,7 @@ a nightglean kernel · 长夜拾星
 两段式引导：BIOS/MBR 把引导扇区载到 `0x7C00`，切保护模式后跳进 `kernel_entry.asm`；
 UEFI 路径由 `uefi/` 的 PE32+ 应用建好 GOP 帧缓冲与内存图、`ExitBootServices` 后交棒给同一个 `_kernel_entry`。
 内核启动顺序为 分页 → PMM → 内核堆 → NGFS → 自检 → GDT/TSS → `int 0x80` 门 → ring3 → 调度器；
-Build 008–021 的地址空间隔离、多进程、抢占调度、文件 I/O、自愈重生、可观测性、IPC、用户堆、共享内存、
+Build 008–022 的地址空间隔离、多进程、抢占调度、文件 I/O、自愈重生、可观测性、IPC、用户堆、共享内存、
 自检、毫秒休眠逐一记录在 **[docs/ARCHITECTURE.zh-CN.md](docs/ARCHITECTURE.zh-CN.md)**（含完整 ASCII 引导图与逐 Build 备注，
 正文与原 README 逐字一致）。
 
@@ -247,8 +247,8 @@ kuiheng-kernel/
 ### Build 契约
 
 按 [BUILD_POLICY.md](BUILD_POLICY.md)，每个公开 Build 带三行契约：**主题 / 验收 / 已知限制**。
-014 之前的 Build 早于该政策，只在上表与 [CHANGELOG.md](CHANGELOG.md) 归并表简记。
-从 014 起契约块统一存放在 **[BUILD_LOG.md](BUILD_LOG.md)**（唯一机读事实源），
+013 之前的 Build 早于该政策，只在上表与 [CHANGELOG.md](CHANGELOG.md) 归并表简记。
+从 013 起契约块统一存放在 **[BUILD_LOG.md](BUILD_LOG.md)**（唯一机读事实源），
 本 README 只保留上面的构建记录表，不重复存放契约块：
 `tools/ci/check-build-contract.sh` 与 `scripts/check-changeset.sh` 均以 `BUILD_LOG.md` 为准。
 

@@ -83,5 +83,5 @@
 #### Build 013 — 双路径引导与系统调用安全 / Dual-path boot and syscall safety
 - **主题**：系统调用参数安全加固、PS/2 set-1 键位修正、`uname -s` 索引修复、VGA 模式 13h 横幅、`GETPID`、shift/caps 层、64 位后台计数器、16×16 CJK 兜底；并落地 UEFI 引导路径（PE32+ EFI 应用 + GOP 帧缓冲，UEFI 内存图折算 E820），同一 `kernel.bin` 同时服务 BIOS 与 UEFI。
 - **验收**：`make` 通过；QEMU 下 BIOS/MBR（VGA 文本）与 UEFI/GOP（线性帧缓冲）两条路径均在无 CSM 的 UEFI-only 固件下启动成功；CI `.github/workflows/kuiheng-build013-uefi.yml`（构建 + OVMF 启动验证）与 `kuiheng-build013-legacy-replay.yml`（补丁回放 + 可复现性）覆盖。
-- **已知限制**：`docs/build-013-screenshot.png` 缺失——截图目录仅覆盖 001–012、014–021。
+- **已知限制**：`docs/build-013-screenshot.png` 缺失——截图目录仅覆盖 001–012、014、015、017–021（013、016、022 无图；016 仅有 `docs/build-016-timing.txt` 时序记录）。
 - **不包含**：真实硬件验证。
