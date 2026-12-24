@@ -67,6 +67,18 @@ jobs:
           [ "${GITHUB_EVENT_NAME}" = "pull_request" ] || BASE="HEAD~1"
           bash scripts/pr-size-check.sh "${BASE}" HEAD
 
+      - name: Generated artifacts consistency (TD-6)
+        # 生成物只能由 tools/fbgen 产出；手工编辑 src/fbcon_glyphs.h 会在本步 FAIL。
+        # 严格模式：缺 Pillow 或 DejaVu Sans Mono 不再静默跳过，直接失败。
+        run: |
+          set -euo pipefail
+          if [ ! -f /usr/share/fonts/dejavu/DejaVuSansMono.ttf ] && [ ! -f /usr/share/fonts/truetype/dejavu/DejaVuSansMono.ttf ]; then
+            sudo apt-get update -qq
+            sudo apt-get install -y -qq fonts-dejavu-core
+          fi
+          python3 -m pip install --quiet --disable-pip-version-check "pillow==13.0.0"
+          CHECK_GENERATED_STRICT=1 bash scripts/check-generated.sh
+
       - name: Summary
         if: always()
         run: |

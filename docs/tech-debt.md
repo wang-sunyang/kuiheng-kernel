@@ -36,12 +36,6 @@
 - 影响：构建类两个 workflow 失败不会阻断合并；`enforce_admins=false` 使管理员可绕过保护直推。真正阻断合并的只有治理脚本这一层。
 - 收敛条件：由维护者决定是否把两个构建 workflow 设为 required、是否开启 `enforce_admins`；变更须在仓库设置页执行，并在此记录变更前后的 `contexts` 清单。本条目不由文档 PR 自行改动保护设置。
 
-### TD-6 生成头文件缺少一致性校验
-
-- 现状：`src/fbcon_glyphs.h`、`src/gfxfont.c`、`src/txtfont_glyphs.h` 由 `tools/fbgen`、`tools/gfxfont` 生成，但构建与 CI 不校验「已提交的生成物是否等于脚本重新生成的结果」。
-- 影响：手工编辑生成物可以绕过评审直接进仓库。
-- 收敛条件：CI 中重新生成并比对，或不提交生成物改为构建期生成。
-
 ### TD-7 补丁重放载荷不可再生
 
 - 现状：`.kuiheng-ci/chunk-*` 是 xz + base64 分片的归档载荷，只能解开校验，无法从当前仓库重新生成。
@@ -66,6 +60,18 @@
   3. `README.md` 目录说明里「013、016、022 无图」的表述须改为有图，并与本节收敛条件、`BUILD_LOG.md` 对应 Build 块的说法同步。
   4. 当前维护者所用云端沙箱不具备该条件：无 `qemu-system-x86_64`、`qemu-img`、OVMF 固件、`docker`、`podman`，`uid=1000` 非 root，`/usr` 不可写且 `sudo` 不可用，无法安装或在容器内取得 KVM。因此本项只能在具备虚拟化能力的宿主机由维护者执行，仓库侧不伪造截图。
 
+### TD-10 gfxfont / txtfont 生成物仍无一致性校验
+
+- 现状：`src/gfxfont.c`、`src/gfxfont.h` 的生成链 `tools/gfxfont/01_rasterize.py`（ImageMagick `convert` + Noto Sans CJK SC）→ `glyphs.json` → `02_emit_c.py`，中间物 `glyphs.json` 未入库，无法重生成；`src/txtfont_glyphs.h` 在仓库内没有生成入口。TD-6 关闭时这两项只能跳过。
+- 影响：这两个文件仍可被手工编辑后提交而绕过评审，是 TD-6 原始风险中尚未收敛的部分。
+- 收敛条件：把 `glyphs.json` 入库或改为构建期生成，并把 `txtfont_glyphs.h` 的生成入口补进 `tools/`，随后纳入 `scripts/check-generated.sh` 的校验范围；收敛前该脚本会持续打印 SKIP 行。
+
 ## 已关闭
 
-（暂无）
+### TD-6 生成头文件缺少一致性校验（已关闭 2026-12-24）
+
+- 结论：新增 `scripts/check-generated.sh`，在 `change policy gate` 中以 `CHECK_GENERATED_STRICT=1` 重新生成 `src/fbcon_glyphs.h` 并与已提交文件逐字节比对；不一致、生成器两次输出不同、缺少 Pillow 或 DejaVu Sans Mono 一律 FAIL，CI 阻断合并。
+- 证据：本地以严格模式对 master 快照实跑，输出 `OK   src/fbcon_glyphs.h 与脚本重生成结果一致（13778 字节）`；篡改任一字节后打印 `FAIL ... 与脚本重生成结果不一致（可能被手工编辑过）` 并以非零退出。
+- 覆盖范围：`src/fbcon_glyphs.h` 完整校验，含「生成器自身确定性」两次比对。
+- 残留：`src/gfxfont.c`、`src/gfxfont.h`、`src/txtfont_glyphs.h` 当前无法重生成，脚本按策略跳过，改由 TD-10 单独跟踪。
+
