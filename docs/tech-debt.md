@@ -66,6 +66,27 @@
 - 影响：这两个文件仍可被手工编辑后提交而绕过评审，是 TD-6 原始风险中尚未收敛的部分。
 - 收敛条件：把 `glyphs.json` 入库或改为构建期生成，并把 `txtfont_glyphs.h` 的生成入口补进 `tools/`，随后纳入 `scripts/check-generated.sh` 的校验范围；收敛前该脚本会持续打印 SKIP 行。
 
+### TD-11 变更门禁不覆盖 push 事件（与 jvct 策略不同，保留为有意差异）
+
+- 现状（2026-12-24 复核）：`.github/workflows/change-policy.yml` 只有 `pull_request` 与 `workflow_dispatch` 两个触发，没有 `push`；`jvct-new-campus-visualization` 的同名门禁额外在 `push: branches: [main]` 上运行。
+- 为什么先不补：`scripts/check-changeset.sh` 判断 G1/G2 改动依赖 `PR_BODY`（Build 号或 `no-build: <理由>`）。push 事件没有 PR 描述，脚本落到 `HEAD~1` 区间后读到的是空 `PR_BODY`，凡触及代码路径的合并提交都会被判成「既无 Build 号也无 no-build 理由」，让 master 常态红叉；而 required check 只在 PR 上生效，这个红叉不增加任何阻断力，只污染提交状态。
+- 两条可选收敛路径：① 保持现状，把 PR 门禁作为唯一阻断点，本条目改为口径说明后关闭；② 若确实要在 push 上跑，须在同一 PR 内把 workflow 的 `PR_BODY` 改为 `${{ github.event.pull_request.body || github.event.head_commit.message }}`，并确认合并提交标题满足脚本正则后再启用。
+- 收敛条件：维护者选择 ① 或 ② 并在此记录结论。
+
+### TD-12 本地工作区状态未纳入只读审计（需维护者本机确认）
+
+- 现状：2026-12-24 的审计基于 codeload 快照（只含 tracked 文件、无 `.git`）与 GitHub REST API，审计环境无 `git` 命令行，因此 `git stash list`、未跟踪文件、本地未推送提交三项都无法取证。
+- 影响：若维护者本机存在未推送提交或 stash，远端「已全部推送」的结论就不成立。
+- 执行方法（维护者本机、仓库根目录逐条执行）：`git status --porcelain --untracked-files=all`、`git stash list`、`git log --branches --not --remotes --oneline`、`git ls-files --others --exclude-standard`；预期四条全部无输出，若输出则逐条决定推送、丢弃或转 issue。
+- 收敛条件：维护者执行上述命令并把输出（或「全部为空」）记入本条目后关闭。
+
+### TD-13 分支保护明细读取依赖 Administration 权限（需维护者凭据）
+
+- 现状：匿名读 `GET /repos/wang-sunyang/kuiheng-kernel/branches/master/protection` 返回 401，只能读到 `GET /branches/master` 的 `protected=true`；无凭据条件下无法复核 `contexts` 明细。
+- 口径沿用：本条不改写 TD-5 的实测记录（2026-12-24 以具备 `Administration` 读权限的凭据实测 `contexts=["change policy gate"]`、`strict=true`、`enforce_admins=false`、`rulesets` 为空）。
+- 执行方法：由具备该权限的凭据发起一次只读请求，把 `required_status_checks.contexts`、`enforce_admins`、`required_approving_review_count`、`restrictions`、`allow_force_pushes`、`allow_deletions` 抄录回 TD-5；凭据不得写入仓库文件、日志或对话。
+- 收敛条件：维护者在保护设置未变更的前提下完成一次带权限复核并回写 TD-5。
+
 ## 已关闭
 
 ### TD-6 生成头文件缺少一致性校验（已关闭 2026-12-24）
@@ -74,4 +95,28 @@
 - 证据：本地以严格模式对 master 快照实跑，输出 `OK   src/fbcon_glyphs.h 与脚本重生成结果一致（13778 字节）`；篡改任一字节后打印 `FAIL ... 与脚本重生成结果不一致（可能被手工编辑过）` 并以非零退出。
 - 覆盖范围：`src/fbcon_glyphs.h` 完整校验，含「生成器自身确定性」两次比对。
 - 残留：`src/gfxfont.c`、`src/gfxfont.h`、`src/txtfont_glyphs.h` 当前无法重生成，脚本按策略跳过，改由 TD-10 单独跟踪。
+
+### TD-14 `scripts/check-changeset.sh` 仓库内权限为 100644（已关闭 2026-12-24）
+
+- 结论：权限位改为 `100755`，与同目录 `api-diff.sh`、`check-generated.sh`、`pr-size-check.sh` 一致；文件内容未改动一字节。
+- 证据：`git ls-tree HEAD scripts/` 回读该文件 mode 为 `100755`；改动前直接执行报 Permission denied，改动后 `./scripts/check-changeset.sh` 越过权限检查、直接进入改动集计算并打印「未找到 git，无法计算改动集」，说明执行位已生效。
+- 影响面：仅影响本地直接执行脚本的场景；CI 以 `bash scripts/check-changeset.sh` 调用，行为不变。
+
+### TD-15 README/CHANGELOG 把 Build 契约起点写成 014（已关闭 2026-12-24）
+
+- 结论：`BUILD_LOG.md` 里存在完整的 `#### Build 013 — 双路径引导与系统调用安全` 契约块，主题/验收/已知限制三行齐全，因此契约起点是 013 而非 014。`README.md`（4 处）、`README.zh-CN.md`（3 处）、`CHANGELOG.md`（1 处）同步改为 013；`CHANGELOG.md` 保留原叙述并加「原文误记为 014，2026-12-24 校正」注记，不删除历史记录。
+- 证据：`grep -n "^#### Build" BUILD_LOG.md` 最末一条为 `#### Build 013`，其下 `- **主题**`、`- **验收**`、`- **已知限制**` 三行完整。
+
+### TD-16 文档把架构演进区间写成 008–021（已关闭 2026-12-24）
+
+- 结论：三处「008–021」同步改为「008–022」——`README.md`（架构段落）、`README.zh-CN.md`（同一段落的中文版，审计漏项，本轮补改）、`docs/ARCHITECTURE.md` 与 `docs/ARCHITECTURE.zh-CN.md` 的一级标题。另把 `docs/BUILD-VERIFICATION.md` 的「Build 014–021 的验收记录…」改为「Build 013–022」，与 `BUILD_LOG.md` 声明的契约块覆盖范围一致。
+- 证据：`README.md` 的 Build 总表里 Latest public Build 已是 `022`，其摘要即 `address-space isolation slice: iso shows both CR3s, the PDE0 tables and the private vs. shared frames`；`BUILD_LOG.md` 的补录说明写明「契约块覆盖范围自此为 Build 013–022」。
+- 说明：`docs/ARCHITECTURE.md`、`docs/VISION.md` 中「Build 014 自愈重生」「Build 014：进程自愈重生」是事实描述（014 的主题即自愈重生），不在本次修正范围内。
+
+### TD-17 截图目录覆盖声明与目录实际内容不符（已关闭 2026-12-24）
+
+- 结论：`BUILD_LOG.md` 的 Build 013 契约块写「截图目录仅覆盖 001–012、014–021」，暗示 016 有截图；实际 `docs/` 下只有 001–012、014、015、017–021 共 19 张 `build-NNN-screenshot.png`，016 仅有 `docs/build-016-timing.txt`（时序原始记录），013 与 022 无图。已改为「001–012、014、015、017–021（013、016、022 无图；016 仅有 `docs/build-016-timing.txt` 时序记录）」。
+- 证据：`ls docs/*.png` 的编号集合为 001–012、014、015、017–021；`ls docs/ | grep build-` 多出的唯一非图片文件是 `build-016-timing.txt`。
+- 交叉验证：`README.md` 的目录树注释本来就写「001–012、014、015、017–021 的 QEMU 截图（013、016、022 无图）」，与目录实际一致，故以 README 口径为准、修 BUILD_LOG。
+
 

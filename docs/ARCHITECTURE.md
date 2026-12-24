@@ -6,7 +6,7 @@
 
 ---
 
-# Architecture — 引导链、内核启动顺序与 Build 008–021 演进
+# Architecture — 引导链、内核启动顺序与 Build 008–022 演进
 
 ```
 BIOS
