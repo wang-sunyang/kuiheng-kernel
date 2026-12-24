@@ -30,7 +30,8 @@
 | `docs/screenshot-coverage-and-td9` | `928baad8957e52194a1e00e900a3a9e499089640` | `archive/docs-screenshot-coverage-and-td9` | #19（已合并） | 独有文件 0；仅 `tools/gfxfont/02_emit_c.py` 与 master 不同（差异来自 #18），本分支改动的 `README.md` 与 `docs/tech-debt.md` 已逐 blob 进入 master | 已删除（tag 固化） |
 
 | `docs/branch-archive-2026-12-24` | `9374a9900be7574cc449deb12733a6bd8244e84b` | `archive/docs-branch-archive-2026-12-24` | #20（已合并，squash `493751e`） | 独有文件 0；改动为第二节三条登记行与第七节补录记录，已全部进入 master | 已删除（tag 固化） |
-| `docs/archive-ledger-row-backfill` | 由 `archive/docs-archive-ledger-row-backfill` 固化 | `archive/docs-archive-ledger-row-backfill` | #21（本行所在 PR） | 只补本表缺失的 #20 行与本行，并把总数声明改为二十一条 | 合并后立即打 tag 并删除 |
+| `docs/archive-ledger-row-backfill` | `dfcf7691e0941a7bb3a0e6d83de02bb8ee2785ae` | `archive/docs-archive-ledger-row-backfill` | #21（已合并） | 只补本表缺失的 #20 行与本行，并把总数声明改为二十一条 | 已删除（tag 固化） |
+| `docs/tech-debt-protection-and-td9-guide` | 由 `archive/docs-tech-debt-protection-and-td9-guide` 固化 | `archive/docs-tech-debt-protection-and-td9-guide` | #22（本行所在 PR） | 回写 TD-5 保护明细实测值、给 TD-9 补环境与执行路径，并补登 #21 行、总数改为二十二条 | 合并后立即打 tag 并删除 |
 
 本批结论：三条分支均**没有 master 未覆盖的独有内容**；三个 `archive/*` 轻量 tag 均已回读确认指向删除前
 branch head commit，三条分支删除后 `GET /git/ref/heads/<branch>` 均返回 404，远端分支只剩 `master`。
@@ -38,7 +39,7 @@ branch head commit，三条分支删除后 `GET /git/ref/heads/<branch>` 均返�
 本节由 PR #20 带入 master。按第八节第 5 条约定，PR #20 自身的源分支在合并后立即打
 `archive/docs-branch-archive-2026-12-24` tag 并删除，其 head 由该 tag 固化，不再单开补录 PR。
 PR #20 当时只在正文里以文字说明自指处置、未落成表格行，导致行数比 tag 数少一，已由 PR #21 补登（见第七节）。
-本批次（含 PR #21 自指行）收尾后 `archive/*` 总数为二十一条。
+本批次（含 PR #21、#22 自指行）收尾后 `archive/*` 总数为二十二条。
 
 ## 三、已归档分支（2026-12-23）
 
@@ -101,7 +102,7 @@ head 的可达性由 `archive/*` 轻量 tag 保证。
 - 归档 tag 可在任意时刻取回完整历史：
   `git fetch --tags && git switch --detach archive/docs-governance-stage1`。
 - 复核入口：`GET /repos/wang-sunyang/kuiheng-kernel/branches` 应只剩 `master`；
-  `GET /repos/wang-sunyang/kuiheng-kernel/tags` 应含全部二十一条 `archive/*`：
+  `GET /repos/wang-sunyang/kuiheng-kernel/tags` 应含全部二十二条 `archive/*`：
   `archive/docs-governance-stage1`、`archive/chore-governance-stage2`、`archive/docs-governance-stage3`、
   `archive/build013-0001-0012`、`archive/chore-build-contract-source`、`archive/docs-branch-archive`、
   `archive/docs-branch-archive-batch`、`archive/docs-readme-split-bilingual`、`archive/chore-license-mit`、
@@ -109,7 +110,7 @@ head 的可达性由 `archive/*` 轻量 tag 保证。
   `archive/docs-archive-anchor-backfill`、`archive/docs-changelog-v1-0-0`、`archive/feat-build-022-address-space-isolation`、
   `archive/docs-archive-registry-2026-12-23`、`archive/docs-aigc-and-contract-drift`、
   `archive/fix-gfxfont-emit-path`、`archive/docs-screenshot-coverage-and-td9`、
-  `archive/docs-branch-archive-2026-12-24`、`archive/docs-archive-ledger-row-backfill`。
+  `archive/docs-branch-archive-2026-12-24`、`archive/docs-archive-ledger-row-backfill`、`archive/docs-tech-debt-protection-and-td9-guide`。
 
 ## 七、补录记录
 
