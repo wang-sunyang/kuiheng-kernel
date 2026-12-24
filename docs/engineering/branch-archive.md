@@ -33,6 +33,8 @@
 | `docs/archive-ledger-row-backfill` | `dfcf7691e0941a7bb3a0e6d83de02bb8ee2785ae` | `archive/docs-archive-ledger-row-backfill` | #21（已合并） | 只补本表缺失的 #20 行与本行，并把总数声明改为二十一条 | 已删除（tag 固化） |
 | `docs/tech-debt-protection-and-td9-guide` | 由 `archive/docs-tech-debt-protection-and-td9-guide` 固化 | `archive/docs-tech-debt-protection-and-td9-guide` | #22（已合并） | 回写 TD-5 保护明细实测值、给 TD-9 补环境与执行路径，并补登 #21 行、总数改为二十二条 | 已删除（tag 固化） |
 | `ci/td-6-generated-artifacts-consistency` | 由 `archive/ci-td-6-generated-artifacts-consistency` 固化 | `archive/ci-td-6-generated-artifacts-consistency` | #23（本行所在 PR） | 新增 `scripts/check-generated.sh` 并在 `change policy gate` 中严格模式校验 `src/fbcon_glyphs.h`；TD-6 移入已关闭区、新增 TD-10 跟踪 gfxfont/txtfont 残留，并当场登记本行、总数改为二十三条 | 合并后立即打 tag 并删除 |
+| `fix/audit-followup-2026-12-24` | `a71da004236f60e02115291f08d94f1240c792ac` | `archive/fix-audit-followup-2026-12-24` | #24（已合并，squash `c8004fa2`） | 独有文件 0（121 个 blob 与 master 全路径覆盖）；内容差异 0；mode 差异 0——tag 指向与 master `c8004fa2` 完全一致。改动为 `scripts/check-changeset.sh` 权限 100644→100755 与 9 处文档口径（契约起点 013、区间 008–022、TD-11~TD-17） | 已删除（tag 固化） |
+| `docs/archive-ledger-batch4` | 由 `archive/docs-archive-ledger-batch4` 固化 | `archive/docs-archive-ledger-batch4` | #25（本行所在 PR） | 补登 #24 行与本行，第二节与第六节总数改为二十五条 | 合并后立即打 tag 并删除 |
 
 本批结论：三条分支均**没有 master 未覆盖的独有内容**；三个 `archive/*` 轻量 tag 均已回读确认指向删除前
 branch head commit，三条分支删除后 `GET /git/ref/heads/<branch>` 均返回 404，远端分支只剩 `master`。
@@ -41,6 +43,7 @@ branch head commit，三条分支删除后 `GET /git/ref/heads/<branch>` 均返�
 `archive/docs-branch-archive-2026-12-24` tag 并删除，其 head 由该 tag 固化，不再单开补录 PR。
 PR #20 当时只在正文里以文字说明自指处置、未落成表格行，导致行数比 tag 数少一，已由 PR #21 补登（见第七节）。
 本批次（含 PR #21、#22、#23 自指行）收尾后 `archive/*` 总数为二十三条。
+本批次（含 PR #24、#25 自指行）收尾后 `archive/*` 总数为二十五条。
 
 ## 三、已归档分支（2026-12-23）
 
@@ -103,7 +106,7 @@ head 的可达性由 `archive/*` 轻量 tag 保证。
 - 归档 tag 可在任意时刻取回完整历史：
   `git fetch --tags && git switch --detach archive/docs-governance-stage1`。
 - 复核入口：`GET /repos/wang-sunyang/kuiheng-kernel/branches` 应只剩 `master`；
-  `GET /repos/wang-sunyang/kuiheng-kernel/tags` 应含全部二十三条 `archive/*`：
+  `GET /repos/wang-sunyang/kuiheng-kernel/tags` 应含全部二十五条 `archive/*`：
   `archive/docs-governance-stage1`、`archive/chore-governance-stage2`、`archive/docs-governance-stage3`、
   `archive/build013-0001-0012`、`archive/chore-build-contract-source`、`archive/docs-branch-archive`、
   `archive/docs-branch-archive-batch`、`archive/docs-readme-split-bilingual`、`archive/chore-license-mit`、
@@ -112,9 +115,19 @@ head 的可达性由 `archive/*` 轻量 tag 保证。
   `archive/docs-archive-registry-2026-12-23`、`archive/docs-aigc-and-contract-drift`、
   `archive/fix-gfxfont-emit-path`、`archive/docs-screenshot-coverage-and-td9`、
   `archive/docs-branch-archive-2026-12-24`、`archive/docs-archive-ledger-row-backfill`、`archive/docs-tech-debt-protection-and-td9-guide`、
-  `archive/ci-td-6-generated-artifacts-consistency`。
+  `archive/ci-td-6-generated-artifacts-consistency`、`archive/fix-audit-followup-2026-12-24`、
+  `archive/docs-archive-ledger-batch4`。
 
 ## 七、补录记录
+
+### 2026-12-24 审计整改批次：PR #24 与本次自指行当场登记
+
+| 项 | 内容 |
+| --- | --- |
+| 触发原因 | 2026-12-24 只读审计结论「需处理后推送」的整改（L-1 脚本权限、L-2 契约起点、L-3 区间口径）以 PR #24 落地，会新增一条源分支；只登记 PR 行而不登记收尾 PR 自身，三个数字会再次错位 |
+| 取证 | `archive/fix-audit-followup-2026-12-24` 与 master `c8004fa2` 逐 blob 比对：121 个 blob 全覆盖，仅分支存在 0、仅 master 存在 0、内容差异 0、mode 差异 0 |
+| 处理方式 | 第二节当场写出 #24 行（head 已由 tag 固化，可写全 SHA）与本 PR（#25）自指行；第二节、第六节总数与 tag 清单同步改到二十五条 |
+| 数字口径 | 收尾后应为 已合并 PR 25 = `archive/*` tag 25 = 本表数据行 25 |
 
 ### 2026-12-24 TD-6 校验片：PR #23 自指行当场登记
 
