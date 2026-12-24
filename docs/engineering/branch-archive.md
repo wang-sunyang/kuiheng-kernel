@@ -31,7 +31,8 @@
 
 | `docs/branch-archive-2026-12-24` | `9374a9900be7574cc449deb12733a6bd8244e84b` | `archive/docs-branch-archive-2026-12-24` | #20（已合并，squash `493751e`） | 独有文件 0；改动为第二节三条登记行与第七节补录记录，已全部进入 master | 已删除（tag 固化） |
 | `docs/archive-ledger-row-backfill` | `dfcf7691e0941a7bb3a0e6d83de02bb8ee2785ae` | `archive/docs-archive-ledger-row-backfill` | #21（已合并） | 只补本表缺失的 #20 行与本行，并把总数声明改为二十一条 | 已删除（tag 固化） |
-| `docs/tech-debt-protection-and-td9-guide` | 由 `archive/docs-tech-debt-protection-and-td9-guide` 固化 | `archive/docs-tech-debt-protection-and-td9-guide` | #22（本行所在 PR） | 回写 TD-5 保护明细实测值、给 TD-9 补环境与执行路径，并补登 #21 行、总数改为二十二条 | 合并后立即打 tag 并删除 |
+| `docs/tech-debt-protection-and-td9-guide` | 由 `archive/docs-tech-debt-protection-and-td9-guide` 固化 | `archive/docs-tech-debt-protection-and-td9-guide` | #22（已合并） | 回写 TD-5 保护明细实测值、给 TD-9 补环境与执行路径，并补登 #21 行、总数改为二十二条 | 已删除（tag 固化） |
+| `ci/td-6-generated-artifacts-consistency` | 由 `archive/ci-td-6-generated-artifacts-consistency` 固化 | `archive/ci-td-6-generated-artifacts-consistency` | #23（本行所在 PR） | 新增 `scripts/check-generated.sh` 并在 `change policy gate` 中严格模式校验 `src/fbcon_glyphs.h`；TD-6 移入已关闭区、新增 TD-10 跟踪 gfxfont/txtfont 残留，并当场登记本行、总数改为二十三条 | 合并后立即打 tag 并删除 |
 
 本批结论：三条分支均**没有 master 未覆盖的独有内容**；三个 `archive/*` 轻量 tag 均已回读确认指向删除前
 branch head commit，三条分支删除后 `GET /git/ref/heads/<branch>` 均返回 404，远端分支只剩 `master`。
@@ -39,7 +40,7 @@ branch head commit，三条分支删除后 `GET /git/ref/heads/<branch>` 均返�
 本节由 PR #20 带入 master。按第八节第 5 条约定，PR #20 自身的源分支在合并后立即打
 `archive/docs-branch-archive-2026-12-24` tag 并删除，其 head 由该 tag 固化，不再单开补录 PR。
 PR #20 当时只在正文里以文字说明自指处置、未落成表格行，导致行数比 tag 数少一，已由 PR #21 补登（见第七节）。
-本批次（含 PR #21、#22 自指行）收尾后 `archive/*` 总数为二十二条。
+本批次（含 PR #21、#22、#23 自指行）收尾后 `archive/*` 总数为二十三条。
 
 ## 三、已归档分支（2026-12-23）
 
@@ -102,7 +103,7 @@ head 的可达性由 `archive/*` 轻量 tag 保证。
 - 归档 tag 可在任意时刻取回完整历史：
   `git fetch --tags && git switch --detach archive/docs-governance-stage1`。
 - 复核入口：`GET /repos/wang-sunyang/kuiheng-kernel/branches` 应只剩 `master`；
-  `GET /repos/wang-sunyang/kuiheng-kernel/tags` 应含全部二十二条 `archive/*`：
+  `GET /repos/wang-sunyang/kuiheng-kernel/tags` 应含全部二十三条 `archive/*`：
   `archive/docs-governance-stage1`、`archive/chore-governance-stage2`、`archive/docs-governance-stage3`、
   `archive/build013-0001-0012`、`archive/chore-build-contract-source`、`archive/docs-branch-archive`、
   `archive/docs-branch-archive-batch`、`archive/docs-readme-split-bilingual`、`archive/chore-license-mit`、
@@ -110,9 +111,19 @@ head 的可达性由 `archive/*` 轻量 tag 保证。
   `archive/docs-archive-anchor-backfill`、`archive/docs-changelog-v1-0-0`、`archive/feat-build-022-address-space-isolation`、
   `archive/docs-archive-registry-2026-12-23`、`archive/docs-aigc-and-contract-drift`、
   `archive/fix-gfxfont-emit-path`、`archive/docs-screenshot-coverage-and-td9`、
-  `archive/docs-branch-archive-2026-12-24`、`archive/docs-archive-ledger-row-backfill`、`archive/docs-tech-debt-protection-and-td9-guide`。
+  `archive/docs-branch-archive-2026-12-24`、`archive/docs-archive-ledger-row-backfill`、`archive/docs-tech-debt-protection-and-td9-guide`、
+  `archive/ci-td-6-generated-artifacts-consistency`。
 
 ## 七、补录记录
+
+### 2026-12-24 TD-6 校验片：PR #23 自指行当场登记
+
+| 项 | 内容 |
+| --- | --- |
+| 触发原因 | 本 PR 同时关闭 TD-6 与新增 TD-10，会再产生一条源分支 `ci/td-6-generated-artifacts-consistency`；若不登记，收尾三个数字会再次错位（PR 23 = tag 22 = 行 22） |
+| 处理方式 | 按第八节第 5 条约定，在本 PR 内直接写出自指行，head 列写「由 `archive/ci-td-6-generated-artifacts-consistency` 固化」，合并后立即打 tag 并删除源分支 |
+| 数字口径 | 第二节与第六节总数由「二十二条」改为「二十三条」；第六节 tag 清单同步追加该 tag |
+| 教训 | 自指行只有「写在产生它的那个 PR 里」才能一次到位；事后补录必然要再走一个 PR 并重演一次自指问题 |
 
 ### 2026-12-24 二次核对：PR #20 自指行补登
 
