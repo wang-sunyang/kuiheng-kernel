@@ -1,0 +1,35 @@
+# .mailmap — 署名归并映射
+#
+# 目的：把历史上碎片化的本人身份写法，在展示层统一归并为权威身份。
+# 权威身份见 AUTHORS.md：Wang Sunyang <223229607+wang-sunyang@users.noreply.github.com>
+#
+# 本文件只影响 git log / git shortlog / 贡献者统计的显示结果，
+# 不改写任何历史提交的作者字段，不产生新的 SHA。
+# 自行校验：git log --use-mailmap --format='%an <%ae>' | sort -u
+#
+# 维护：新增身份时同步更新 AUTHORS.md 与本文件，两者必须一致。
+
+# ===== 权威身份（以下全部归并到这一行）=====
+Wang Sunyang <223229607+wang-sunyang@users.noreply.github.com> <223229607+wang-sunyang@users.noreply.github.com>
+
+# ----- 本人的历史写法（9 种）-----
+Wang Sunyang <223229607+wang-sunyang@users.noreply.github.com> <223229607+yangyang2857-rgb@users.noreply.github.com>
+Wang Sunyang <223229607+wang-sunyang@users.noreply.github.com> 王孙阳 <223229607+yangyang2857-rgb@users.noreply.github.com>
+Wang Sunyang <223229607+wang-sunyang@users.noreply.github.com> 王孙阳 <223229607+wang-sunyang@users.noreply.github.com>
+Wang Sunyang <223229607+wang-sunyang@users.noreply.github.com> wang-sunyang <223229607+wang-sunyang@users.noreply.github.com>
+Wang Sunyang <223229607+wang-sunyang@users.noreply.github.com> wang-sunyang <wang-sunyang@users.noreply.github.com>
+Wang Sunyang <223229607+wang-sunyang@users.noreply.github.com> 王孙阳 <dev@nightglean.dev>
+Wang Sunyang <223229607+wang-sunyang@users.noreply.github.com> Wang Sunyang <yangyang2857@gmail.com>
+Wang Sunyang <223229607+wang-sunyang@users.noreply.github.com> 王孙阳 <wang-sunyang@users.noreply.github.com>
+Wang Sunyang <223229607+wang-sunyang@users.noreply.github.com> yangyang2857-rgb <yangyang2857@gmail.com>
+Wang Sunyang <223229607+wang-sunyang@users.noreply.github.com> yangyang2857-rgb <yangyang2857-rgb@users.noreply.github.com>
+
+# ----- 历史误用的非个人身份（3 类，均为本人在不同工具下的身份，非第三方）-----
+# 厂牌身份误用：kuiheng-kernel Build 001–012 与早期 README
+Wang Sunyang <223229607+wang-sunyang@users.noreply.github.com> nightglean <dev@nightglean.dev>
+# 化名身份：deep-space-echoes v1.3 / v1.6
+Wang Sunyang <223229607+wang-sunyang@users.noreply.github.com> Lin Yuan <captain@firefly.deep>
+# 集体身份：OpenSwipe v1.0.0 / v1.1.0（committer 为自动化工具）
+Wang Sunyang <223229607+wang-sunyang@users.noreply.github.com> OpenSwipe Contributors <openswipe@users.noreply.github.com>
+
+# 注意：以上三类不得再用于新的提交。本文件不授权任何集体署名或化名署名继续使用。
