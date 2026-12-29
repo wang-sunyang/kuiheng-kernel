@@ -14,6 +14,9 @@
 | 写重大决策记录 | [`docs/adr/_template.md`](docs/adr/_template.md) |
 | 登记技术债 | [`docs/tech-debt.md`](docs/tech-debt.md) |
 | 评审代码 | [`docs/code-review-prompt.md`](docs/code-review-prompt.md) |
+| 确认现在处在哪个架构阶段、别越阶提方案 | [`docs/ARCHITECTURE-STAGES.md`](docs/ARCHITECTURE-STAGES.md) |
+| 用 AI / 自动化助手写代码（含你本人是助手） | [`AGENTS.md`](AGENTS.md)（硬约束，非建议） |
+| 确认作者身份怎么署、历史写法怎么归并 | [`AUTHORS.md`](AUTHORS.md) / [`.mailmap`](.mailmap) |
 
 ## 二、命名层（不得混用）
 
@@ -57,6 +60,10 @@ python3 tools/verify/boot_verify.py
 - 提交信息用 `<类型>(<范围>): <说明>`，类型取 `feat` / `fix` / `docs` / `build` / `refactor` / `chore`。
 - PR 必须按 `.github/pull_request_template.md` 填写，写明改动分级；G2 绑定 Build 号，G3 附 ADR。
 - 未跑的门禁要写「未运行 + 原因」，不得留空，也不得写成通过。
+- **署名**：唯一权威身份为 `Wang Sunyang <223229607+wang-sunyang@users.noreply.github.com>`（见 [`AUTHORS.md`](AUTHORS.md)，
+  历史写法由 [`.mailmap`](.mailmap) 归并）。不得使用 `nightglean`、任何模型名或 agent 工具名作为 git 作者/提交者，
+  不得添加 `Co-authored-by` / `Signed-off-by` / `Generated-by` / `Written-by` / `Assisted-by` 一类 trailer。
+  使用 AI 助手辅助实现是允许的，但如实写在「门禁执行」小节，不构成署名。
 - 不得为了让改动通过而修改门禁脚本、放宽断言、跳过失败用例，或使用 `--no-verify`。
 
 ## 六、不要提交

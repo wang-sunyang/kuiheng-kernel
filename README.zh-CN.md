@@ -27,7 +27,9 @@ kuiheng
 
 [![Build 021](docs/build-021-screenshot.png)](docs/build-021-screenshot.png)
 
-*Build 021 在 QEMU 中运行——毫秒级 `sleep` 系统调用（PIT ch2 忙等）+ `selftest` 健康检查；顺带修正了过时的 CI 断言文案以反映崩溃自愈。*
+*上图是 Build 021 在 QEMU 中运行——毫秒级 `sleep` 系统调用（PIT ch2 忙等）+ `selftest` 健康检查；顺带修正了过时的 CI 断言文案以反映崩溃自愈。*
+
+**最新公开 Build 为 022**——地址空间隔离切片（`iso` 打印两个进程的 CR3 / PDE0 表 / 私有页物理帧，并做一次可复原的跨空间写；`selftest` 扩到 8 项；不改 ABI、不改内存布局，见 ADR-0003）。Build 022 的构建截图尚未补齐（见 `docs/tech-debt.md` TD-9），因此上图未替换——用文字说明真实状态，而不是让人误以为已有更新的截图。
 
 ### 仓库名与 sysname
 
@@ -265,6 +267,9 @@ kuiheng-kernel/
 | 内核与用户态边界 | [docs/architecture-boundaries.md](docs/architecture-boundaries.md) |
 | 真机验证查到哪一步 | [docs/REAL-HARDWARE-VERIFICATION.md](docs/REAL-HARDWARE-VERIFICATION.md) |
 | 产品定位与路线 | [docs/VISION.md](docs/VISION.md) |
+| 现在做到哪个架构阶段、下一步该做什么 | [docs/ARCHITECTURE-STAGES.md](docs/ARCHITECTURE-STAGES.md) |
+| 智能体 / 自动化助手的行为约束 | [AGENTS.md](AGENTS.md) |
+| 作者身份与署名口径 | [AUTHORS.md](AUTHORS.md) |
 | 怎么参与 | [CONTRIBUTING.md](CONTRIBUTING.md) |
 
 ## 许可证

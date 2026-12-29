@@ -29,8 +29,13 @@ repo name, and not on the product line of the boot banner.
 
 [![Build 021](docs/build-021-screenshot.png)](docs/build-021-screenshot.png)
 
-*Build 021 running in QEMU — a millisecond `sleep` syscall (PIT ch2 busy-wait) plus the `selftest` health check;
-a stale CI assertion was corrected to reflect crash self-healing.*
+*Screenshot above is Build 021 in QEMU — a millisecond `sleep` syscall (PIT ch2 busy-wait) plus the `selftest`
+health check; a stale CI assertion was corrected to reflect crash self-healing.*
+
+**Latest Build is 022** — address-space isolation slice (`iso` prints both processes' CR3 / PDE0 table / private
+frames and performs a restored cross-space write; `selftest` grows to 8 checks; no ABI or memory-layout change,
+ADR-0003). The Build 022 screenshot is still missing (see `docs/tech-debt.md` TD-9), which is why the image above
+has not been swapped — the caption states the truth rather than implying a newer capture exists.
 
 
 ### Repo name and sysname
@@ -336,6 +341,9 @@ this policy and are recorded in the table above only.
 | 内核与用户态边界 | [docs/architecture-boundaries.md](docs/architecture-boundaries.md) |
 | 真机验证查到哪一步 | [docs/REAL-HARDWARE-VERIFICATION.md](docs/REAL-HARDWARE-VERIFICATION.md) |
 | 产品定位与路线 | [docs/VISION.md](docs/VISION.md) |
+| 现在做到哪个架构阶段、下一步该做什么 | [docs/ARCHITECTURE-STAGES.md](docs/ARCHITECTURE-STAGES.md) |
+| 智能体 / 自动化助手的行为约束 | [AGENTS.md](AGENTS.md) |
+| 作者身份与署名口径 | [AUTHORS.md](AUTHORS.md) |
 | 怎么参与 | [CONTRIBUTING.md](CONTRIBUTING.md) |
 
 ## License
