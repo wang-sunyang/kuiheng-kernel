@@ -7,7 +7,7 @@
 | # | 项 | 判据 | 阻断 |
 |---|---|---|---|
 | 1 | Build 号与主题 | 一个明确主题，符合 `BUILD_POLICY.md` 第三节准入条件 | 是 |
-| 2 | 三行契约 | `README.md` 的 Build Contracts 段有 主题 / 验收 / 已知限制 三行；`tools/ci/check-build-contract.sh --no-build` 退出码 0 | 是 |
+| 2 | 三行契约 | `BUILD_LOG.md` 的 Build 契约块有 主题 / 验收 / 已知限制 三行；`tools/ci/check-build-contract.sh --no-build` 退出码 0 | 是 |
 | 3 | 双语同步 | `README.md` 与 `README.zh-CN.md` 的 Build Log、Status 同步更新 | 是 |
 | 4 | 命名层一致 | `uname -s` = `kuiheng`；repo 名 = 产品名 + `-kernel`；banner 的 presents / product / signature 三层不混用；厂牌 `nightglean` 不出现在产品行 | 是 |
 | 5 | 可重现构建 | `repro_debian12.sh` 两遍构建，四个 sha256（dev/release 的 kernel、img）与基线一致 | 是 |
