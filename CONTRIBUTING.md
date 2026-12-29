@@ -83,7 +83,7 @@ python3 tools/verify/boot_verify.py
 
 | 检查 | 脚本 | 阻断 | 失败含义 |
 |---|---|---|---|
-| 分级 / Build 号 / ADR / Build 契约 | `scripts/check-changeset.sh` | 是 | 触及 `src/**`、`uefi/**`、`tools/**` 但 PR 未给出 Build 号或 `no-build: <理由>`；触及 G3 路径但未附 ADR；或 PR 声明的 `Build NNN` 在 `README.md` 中没有对应 `#### Build NNN` 契约块，或该块缺少 `主题` / `验收` / `已知限制` 任一行 |
+| 分级 / Build 号 / ADR / Build 契约 | `scripts/check-changeset.sh` | 是 | 触及 `src/**`、`uefi/**`、`tools/**` 但 PR 未给出 Build 号或 `no-build: <理由>`；触及 G3 路径但未附 ADR；或 PR 声明的 `Build NNN` 在 `BUILD_LOG.md` 中没有对应 `#### Build NNN` 契约块，或该块缺少 `主题` / `验收` / `已知限制` 任一行 |
 | 系统调用 ABI 差异 | `scripts/api-diff.sh` | 是 | `src/syscall.h` 的 `SYS_*` 被删除、改号或编号复用，且未附 ADR |
 | PR 体积软阈值 | `scripts/pr-size-check.sh` | 否（永不阻断） | 仅提示超出 400 行 / 10 文件 / 2 模块 |
 
@@ -98,9 +98,9 @@ bash scripts/pr-size-check.sh origin/master HEAD
 
 ### 7.2 Build 契约交叉校验
 
-PR 描述里的 `Build NNN` 只是声明，单凭文本不构成契约。`scripts/check-changeset.sh` 会把它与 `README.md` 的 Build 契约块交叉校验：
+PR 描述里的 `Build NNN` 只是声明，单凭文本不构成契约。`scripts/check-changeset.sh` 会把它与 `BUILD_LOG.md` 的 Build 契约块交叉校验：
 
-- `README.md` 必须存在 `#### Build NNN — <主题>` 标题，且该块内含 `- **主题**：`、`- **验收**：`、`- **已知限制**：` 三行；
+- `BUILD_LOG.md` 必须存在 `#### Build NNN — <主题>` 标题，且该块内含 `- **主题**：`、`- **验收**：`、`- **已知限制**：` 三行；
 - 缺块或缺行即阻断，提示依据 `BUILD_POLICY.md` 第六节「Build 记录模板」；
 - 因此改描述改不掉判定结果：想让门禁变绿，只能把契约块补进同一个 PR，不能在描述里改口径绕过；
 - `no-build: <理由>` 分支不做交叉校验，但仍需维护者确认。
