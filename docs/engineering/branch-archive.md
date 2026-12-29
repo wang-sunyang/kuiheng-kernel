@@ -35,6 +35,9 @@
 | `ci/td-6-generated-artifacts-consistency` | 由 `archive/ci-td-6-generated-artifacts-consistency` 固化 | `archive/ci-td-6-generated-artifacts-consistency` | #23（本行所在 PR） | 新增 `scripts/check-generated.sh` 并在 `change policy gate` 中严格模式校验 `src/fbcon_glyphs.h`；TD-6 移入已关闭区、新增 TD-10 跟踪 gfxfont/txtfont 残留，并当场登记本行、总数改为二十三条 | 合并后立即打 tag 并删除 |
 | `fix/audit-followup-2026-12-24` | `a71da004236f60e02115291f08d94f1240c792ac` | `archive/fix-audit-followup-2026-12-24` | #24（已合并，squash `c8004fa2`） | 独有文件 0（121 个 blob 与 master 全路径覆盖）；内容差异 0；mode 差异 0——tag 指向与 master `c8004fa2` 完全一致。改动为 `scripts/check-changeset.sh` 权限 100644→100755 与 9 处文档口径（契约起点 013、区间 008–022、TD-11~TD-17） | 已删除（tag 固化） |
 | `docs/archive-ledger-batch4` | 由 `archive/docs-archive-ledger-batch4` 固化 | `archive/docs-archive-ledger-batch4` | #25（本行所在 PR） | 补登 #24 行与本行，第二节与第六节总数改为二十五条 | 合并后立即打 tag 并删除 |
+| `chore/governance-g0-whitelist-sync` | `c0acc76b440132182f2a3bf899150f585eba50e1` | `archive/chore-governance-g0-whitelist-sync` | #26（已合并） | 独有文件 0；改动为 `docs/engineering/change-policy.md` 的 G0 清单与 `scripts/check-changeset.sh` 的 `GOV_PREFIXES` 对齐，并新增「三之一」节说明两份副本必须同 PR 同改；脚本改为 `bash -n` 语法校验通过 | 已删除（tag 固化） |
+| `docs/governance-agents-authors-stages` | `28cff0a88573871d8a6e767c6bbbc32f26862aa5` | `archive/docs-governance-agents-authors-stages` | #27（已合并） | 独有文件 0；新增 `AGENTS.md`、`AUTHORS.md`、`.mailmap`、`docs/ARCHITECTURE-STAGES.md` 四个文件，`docs/VISION.md` 清除「待填充」占位并补 Build 022、收窄 RISC-V/ARM 口径，`README.md`／`README.zh-CN.md` 首屏标明最新 Build 与截图缺失原因、`CONTRIBUTING.md` 补索引与署名条款 | 已删除（tag 固化） |
+| `docs/archive-ledger-batch5` | 由 `archive/docs-archive-ledger-batch5` 固化 | `archive/docs-archive-ledger-batch5` | #28（本行所在 PR） | 补登 #26、#27 行与本行，第二节与第六节总数改为二十八条 | 合并后立即打 tag 并删除 |
 
 本批结论：三条分支均**没有 master 未覆盖的独有内容**；三个 `archive/*` 轻量 tag 均已回读确认指向删除前
 branch head commit，三条分支删除后 `GET /git/ref/heads/<branch>` 均返回 404，远端分支只剩 `master`。
@@ -44,6 +47,7 @@ branch head commit，三条分支删除后 `GET /git/ref/heads/<branch>` 均返�
 PR #20 当时只在正文里以文字说明自指处置、未落成表格行，导致行数比 tag 数少一，已由 PR #21 补登（见第七节）。
 本批次（含 PR #21、#22、#23 自指行）收尾后 `archive/*` 总数为二十三条。
 本批次（含 PR #24、#25 自指行）收尾后 `archive/*` 总数为二十五条。
+本批次（含 PR #26、#27、#28 自指行）收尾后 `archive/*` 总数为二十八条。
 
 ## 三、已归档分支（2026-12-23）
 
@@ -106,7 +110,7 @@ head 的可达性由 `archive/*` 轻量 tag 保证。
 - 归档 tag 可在任意时刻取回完整历史：
   `git fetch --tags && git switch --detach archive/docs-governance-stage1`。
 - 复核入口：`GET /repos/wang-sunyang/kuiheng-kernel/branches` 应只剩 `master`；
-  `GET /repos/wang-sunyang/kuiheng-kernel/tags` 应含全部二十五条 `archive/*`：
+  `GET /repos/wang-sunyang/kuiheng-kernel/tags` 应含全部二十八条 `archive/*`：
   `archive/docs-governance-stage1`、`archive/chore-governance-stage2`、`archive/docs-governance-stage3`、
   `archive/build013-0001-0012`、`archive/chore-build-contract-source`、`archive/docs-branch-archive`、
   `archive/docs-branch-archive-batch`、`archive/docs-readme-split-bilingual`、`archive/chore-license-mit`、
@@ -116,7 +120,8 @@ head 的可达性由 `archive/*` 轻量 tag 保证。
   `archive/fix-gfxfont-emit-path`、`archive/docs-screenshot-coverage-and-td9`、
   `archive/docs-branch-archive-2026-12-24`、`archive/docs-archive-ledger-row-backfill`、`archive/docs-tech-debt-protection-and-td9-guide`、
   `archive/ci-td-6-generated-artifacts-consistency`、`archive/fix-audit-followup-2026-12-24`、
-  `archive/docs-archive-ledger-batch4`。
+  `archive/docs-archive-ledger-batch4`、`archive/chore-governance-g0-whitelist-sync`、
+  `archive/docs-governance-agents-authors-stages`、`archive/docs-archive-ledger-batch5`。
 
 ## 七、补录记录
 
