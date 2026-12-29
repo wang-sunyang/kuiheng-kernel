@@ -183,7 +183,7 @@ ADR 定稿入库（PR #33）后，实施前按 A.4 逐文件回读源码，又�
 
 分两段：**构建期指标**在本地沙箱实测（gcc 14.2.0 + nasm 2.16.03，**不等同 CI 的 gcc-12**，
 故 sha 不作跨环境判据）；**运行期指标**需 QEMU，本地沙箱无 QEMU，由
-`tools/verify/boot_verify.py` 在 CI 的 `verify.yml` 中实测，本轮留「待 CI 首跑」不预填通过结论。
+`tools/verify/boot_verify.py` 的运行期结论全部来自 CI 实跑（见 6.2），不预填未跑过的项。
 
 ### 6.1 构建期（本地已实测）
 
@@ -212,18 +212,27 @@ ADR 定稿入库（PR #33）后，实施前按 A.4 逐文件回读源码，又�
 `.bss` 上；`0x80000` / `0x81000` 内核栈与 `0x94000` 用户栈均未被侵占。段边界数值仅作记录，
 `verify.yml` **未**硬编码这些符号，不构成 CI 判据。
 
-### 6.2 运行期（待 CI 首跑）
+### 6.2 运行期（CI 首跑实测）
 
-| 命令 / 观测 | 预期结果 | 状态 |
-| --- | --- | --- |
-| `selftest` | 9/9 通过（第 9 项 `PROC LIFECYCLE`） | 待 CI 首跑 |
-| `exitbg` → `ps` 汇总行 | `reclaimed=1`、`stk_free=1/2`、`exited>=1` | 待 CI 首跑 |
-| `ps` 中 proc2 状态列 | `-`（`PS_EMPTY`） | 待 CI 首跑 |
-| `iso 2` | `state=EMPTY` + `space: destroyed` | 待 CI 首跑 |
-| `exitbg` 之后 shell 存活 | `uname` 仍回 `kuiheng`，无 `KERNEL PANIC` | 待 CI 首跑 |
-| `killbg` 回归 | `#PF(v=0e)` 恰好 1 次、`#GP` 0 次、`rs=` 正常递增 | 待 CI 首跑 |
-| 起停 20 次后 PMM 空闲页 | 净变化 = 0 | 待 CI 首跑（D3 更正：不放进 selftest，改由第 9 项⑤「探针前后 `pmm_free_pages()` 不变」+ 论文级手动复跑覆盖） |
-| QEMU BIOS/MBR + UEFI/GOP 双路径 | 均启动通过 | 待 CI 首跑 |
+口径：GitHub Actions `verify.yml`（commit `6ffb2fb`，run 52530078361）与 `change-policy.yml`（run 52530078363），
+四个 check 全部 success；BIOS 与 UEFI 两条引导路径均跑过 `tools/verify/boot_verify.py`。
+下方「实测结果」一列抄自 job 日志与整屏 dump，不是设计意图。
+
+| 命令 / 观测 | 预期结果 | 实测结果 | 状态 |
+| --- | --- | --- | --- |
+| `selftest` | 9/9 通过（第 9 项 `PROC LIFECYCLE`） | `RESULT: 9 passed, 0 failed`，`FAIL` 行 0 条 | ✅ |
+| `exitbg` → `ps` 汇总行 | `reclaimed=1`、`stk_free=1/2`、`exited>=1` | `exited=2 reclaimed=1 stk_free=1/2`（`exited=2` 含 `killbg` 那次崩溃） | ✅ |
+| `ps` 中 proc2 状态列 | `-`（`PS_EMPTY`） | 状态列 `-`，`XC` 列保留退出码 | ✅ |
+| `iso 2` | `state=EMPTY` + `space: destroyed` | 两行均出现，且 shell 继续响应 | ✅ |
+| `exitbg` 之后 shell 存活 | `uname` 仍回 `kuiheng`，无 `KERNEL PANIC` | `uname` → `kuiheng`，无 panic | ✅ |
+| `killbg` 回归 | `#PF(v=0e)` 恰好 1 次、`#GP` 0 次、`rs=` 正常递增 | `v=0e=1`、`v=0d=0`、`#DF` 0 次、无 triple fault | ✅ |
+| 起停 20 次后 PMM 空闲页 | 净变化 = 0 | **未实测**。D3 更正后该场景不在 selftest 内，改由第 9 项⑤「探针前后 `pmm_free_pages()` 不变」覆盖单次回收；20 次起停仍需手动复跑 | ⚠️ 未覆盖 |
+| QEMU BIOS/MBR + UEFI/GOP 双路径 | 均启动通过 | `boot bios dev and release`、`boot uefi dev` 两个 job 均 success | ✅ |
+
+首跑暴露的一个验收脚本缺陷（已在本 PR 修掉，记录备查）：`ps` 的断言原先用 `wait_for('lifecycle:')` 作锚点，
+而 `exitbg` 自身也会打印同一格式的汇总行，于是等待在 `ps` 执行前就被上一屏命中，取到的文本里没有进程表，
+导致「proc2 显示 `-`」误判失败。改为以 ps 独有的表头 `PID  ST  SWITCH` 为锚点，并从锚点行切出 ps 段文本再断言。
+这不是内核行为问题——同一屏的 `state=EMPTY` / `space: destroyed` 当时已经 PASS。
 
 
 ## 七、遗留
