@@ -248,10 +248,20 @@ def main():
         ok, txt = h.wait_for('exitbg: proc2', timeout=8)
         check('build023: exitbg 报告 proc2 -> PS_EXITED 并回收', ok)
 
+        # 注意：exitbg 自己也打印 lifecycle 汇总行，所以不能直接 wait_for('lifecycle:')
+        # ——那会在 ps 还没执行时就命中上一屏的 exitbg 输出。改为以 ps 独有的表头
+        # （"PID  ST  SWITCH..."）为锚点，再取锚点之后的屏幕文本做断言，
+        # 保证 exited/reclaimed/stk_free 与 proc2 行都出自 ps 自己的输出。
         h.type('ps\n')
-        ok, txt = h.wait_for('lifecycle:', timeout=8)
-        m = re.search(r'exited=(\d+) reclaimed=(\d+) stk_free=(\d+)/(\d+)', txt)
-        check('build023: ps 末尾出现 lifecycle 汇总行', ok and m is not None,
+        ok_tbl, _ = h.wait_for('PID  ST  SWITCH', timeout=8)
+        check('build023: ps 打印进程表（表头含 ST / XC 列）', ok_tbl)
+        time.sleep(0.4)
+        txt = h.text()
+        lines = txt.splitlines()
+        anchor = next((i for i, l in enumerate(lines) if 'PID  ST  SWITCH' in l), -1)
+        ps_tail = '\n'.join(lines[anchor:]) if anchor >= 0 else ''
+        m = re.search(r'exited=(\d+) reclaimed=(\d+) stk_free=(\d+)/(\d+)', ps_tail)
+        check('build023: ps 表头之后出现 lifecycle 汇总行', m is not None,
               'match=%r' % (m.group(0) if m else None,))
         if m:
             check('build023: reclaimed=1（槽位完成回收 1 次）',
@@ -261,15 +271,14 @@ def main():
             check('build023: exited>=1（崩溃与主动退出都计入退出）',
                   int(m.group(1)) >= 1, m.group(0))
         # ps 里 proc2 必须是空闲态 `-`（PS_EMPTY），不再是 R/D 二态之一。
-        # 行首可能是任意前导空格，pid 后跟空格或行尾都算该进程行；
-        # 失败时把整屏打出来，否则只看 rows=[] 无法判断是排版问题还是确实没打印。
-        ps_rows = [l for l in txt.splitlines() if re.match(r'^\s*2(\s|$)', l)]
+        # 只认 ps 自己那一段文本，避免把上一屏的历史行算进来。
+        ps_rows = [l for l in ps_tail.splitlines() if re.match(r'^\s*2(\s|$)', l)]
         proc2_idle = any(' - ' in r for r in ps_rows)
         check('build023: ps 中 proc2 显示 `-`（PS_EMPTY，资源已交还）',
               proc2_idle, 'rows=%r' % ps_rows)
         if not proc2_idle:
             print('\n--- ps screen dump (diagnostic) ---')
-            for i, line in enumerate(txt.splitlines()):
+            for i, line in enumerate(lines):
                 print('%2d|%s' % (i, line))
             print('--- end ps screen dump ---\n')
 
