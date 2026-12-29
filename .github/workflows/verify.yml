@@ -80,23 +80,34 @@ jobs:
 
       - name: 构建 dev 第 2 遍并判 DETERMINISTIC
         run: |
-          set -euo pipefail
+          set -uo pipefail
           make clean > /dev/null 2>&1 || true
           make -j1 CC=gcc-12 STRICT=1 > /tmp/build-dev2.log 2>&1 || { tail -60 /tmp/build-dev2.log; exit 1; }
           cp build/kernel.bin  /tmp/dev-kernel-2.bin
           cp build/kuiheng.img /tmp/dev-kuiheng-2.img
           fail=0
-          for f in kernel img; do
-            a=/tmp/dev-${f}-1.$([ "$f" = kernel ] && echo bin || echo img)
-            b=/tmp/dev-${f}-2.$([ "$f" = kernel ] && echo bin || echo img)
+          cmp_pair() {                  # 两遍构建逐字节比对（硬判据）
+            local a=$1 b=$2 label=$3 ha hb
+            if [ ! -f "$a" ] || [ ! -f "$b" ]; then
+              echo "FAIL  $label 缺少比对文件：$a / $b"
+              fail=1
+              return
+            fi
             ha=$(sha256sum "$a" | cut -d' ' -f1)
             hb=$(sha256sum "$b" | cut -d' ' -f1)
             if [ "$ha" = "$hb" ]; then
-              echo "PASS  dev $f 两遍一致  $ha"
+              echo "PASS  $label 两遍一致  $ha"
             else
-              echo "FAIL  dev $f 两遍不一致（构建不确定）"; echo "  1: $ha"; echo "  2: $hb"; fail=1
+              echo "FAIL  $label 两遍不一致（构建不确定）"
+              echo "  第 1 遍: $ha"
+              echo "  第 2 遍: $hb"
+              fail=1
             fi
-          done
+          }
+          # 显式列举，不用循环拼文件名：kernel 与镜像的命名不同（dev-kernel / dev-kuiheng），
+          # 拼接会算出不存在的路径。
+          cmp_pair /tmp/dev-kernel-1.bin   /tmp/dev-kernel-2.bin   "dev kernel.bin"
+          cmp_pair /tmp/dev-kuiheng-1.img  /tmp/dev-kuiheng-2.img  "dev kuiheng.img"
           exit $fail
 
       - name: 构建 release
