@@ -260,10 +260,18 @@ def main():
                   int(m.group(3)) == 1 and int(m.group(4)) == 2, m.group(0))
             check('build023: exited>=1（崩溃与主动退出都计入退出）',
                   int(m.group(1)) >= 1, m.group(0))
-        # ps 里 proc2 必须是空闲态 `-`（PS_EMPTY），不再是 R/D 二态之一
-        ps_rows = [l for l in txt.splitlines() if re.match(r'^\s*2\s', l)]
+        # ps 里 proc2 必须是空闲态 `-`（PS_EMPTY），不再是 R/D 二态之一。
+        # 行首可能是任意前导空格，pid 后跟空格或行尾都算该进程行；
+        # 失败时把整屏打出来，否则只看 rows=[] 无法判断是排版问题还是确实没打印。
+        ps_rows = [l for l in txt.splitlines() if re.match(r'^\s*2(\s|$)', l)]
+        proc2_idle = any(' - ' in r for r in ps_rows)
         check('build023: ps 中 proc2 显示 `-`（PS_EMPTY，资源已交还）',
-              any(' - ' in r for r in ps_rows), 'rows=%r' % ps_rows)
+              proc2_idle, 'rows=%r' % ps_rows)
+        if not proc2_idle:
+            print('\n--- ps screen dump (diagnostic) ---')
+            for i, line in enumerate(txt.splitlines()):
+                print('%2d|%s' % (i, line))
+            print('--- end ps screen dump ---\n')
 
         h.type('iso 2\n')
         ok, txt = h.wait_for('space: destroyed', timeout=8)
