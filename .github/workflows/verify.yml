@@ -1,0 +1,280 @@
+# SPDX-License-Identifier: MIT
+name: verify
+
+# 夔衡 Kuiheng — 通用验证基线（构建确定性 / 镜像规格 / BIOS 与 UEFI 双路径启动）
+#
+# 与既有 workflow 的分工（互不替代）：
+#   change-policy            门禁：分级、Build 号、ADR、ABI diff、生成物一致性，不构建
+#   kuiheng-build013         审计：从 Build 012 基线重放补丁，验 tree 与字节可复现
+#   kuiheng-build013-uefi    现状：push master 后验双路径，仅 push 与手动触发
+#   verify（本文件）         每个 PR 上验「这一版能不能构建、镜像规格对不对、能不能启动」
+#
+# 为什么需要本文件：
+#   docs/adr/ 里的决策（如 ADR-0004）第六节的验收项目前没有 PR 级消费者。上面两个
+#   build013 workflow 只在 push master 与手动触发时运行，PR 阶段只能看到门禁结果，
+#   构建与启动要等合并后才暴露问题。本文件把「构建 + 镜像规格 + 双路径启动」提到 PR 阶段。
+#
+# 关于 sha256 口径：
+#   同一 runner 连跑两遍比对，DETERMINISTIC 是硬判据；跨环境字节差异不作判据
+#   （宿主 ubuntu-24.04 的 gcc-12 是 12.3.0，与本机 Debian 12 / gcc 12.2.0 不同源）。
+#   与本地基线逐字节一致由 kuiheng-build013 的 reproducible-build job（debian:12 容器）负责。
+#
+# 为什么不加 paths 过滤：
+#   带 paths-ignore 的 workflow 在被忽略的 PR 上不产生 check run。一旦将来把本 workflow
+#   的 job 设为 required，文档类 PR 会因为没有 check run 而长期 pending，反而卡住合并。
+#   这里选择每个 PR 都跑，行为可预测。
+
+on:
+  pull_request:
+    branches: [master]
+    types: [opened, synchronize, reopened]
+  workflow_dispatch:
+
+# 权限白名单：显式列出的才授予，未列出的一律为 none。
+# 本 workflow 只读源码、只跑本地构建与 QEMU，不需要任何写权限。
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  # 镜像结构：1 个 512B 引导扇区 + 128 个内核扇区
+  IMG_BYTES: 66048
+  KERNEL_SECTORS: 128
+  KERNEL_MAX_BYTES: 65536
+
+jobs:
+  # ── 1. 构建确定性 + 镜像规格（纯静态，无 QEMU）────────────────────────
+  build-determinism:
+    name: build determinism and image spec
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      # 第三方 action 钉 40 位 commit SHA，与 kuiheng-build013-uefi 保持同一版本：
+      #   actions/checkout v5.1.0 = fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09  # v5.1.0
+        with:
+          fetch-depth: 0
+
+      - name: 装工具链 nasm / gcc-12
+        run: |
+          set -euo pipefail
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq nasm gcc-12 gcc-12-multilib binutils python3
+          dpkg-query -W -f='${Package}=${Version}\n' nasm gcc-12 gcc-12-multilib binutils > toolchain-versions.txt
+          cat toolchain-versions.txt
+
+      - name: Build 契约校验（BUILD_POLICY.md，不构建）
+        run: ./tools/ci/check-build-contract.sh --no-build
+
+      - name: 构建 dev 第 1 遍（确定性基线，STRICT=1 严卡警告）
+        run: |
+          set -euo pipefail
+          make -j1 CC=gcc-12 STRICT=1 > /tmp/build-dev1.log 2>&1 || { tail -60 /tmp/build-dev1.log; exit 1; }
+          tail -4 /tmp/build-dev1.log
+          cp build/kernel.bin  /tmp/dev-kernel-1.bin
+          cp build/kuiheng.img /tmp/dev-kuiheng-1.img
+          sha256sum /tmp/dev-kernel-1.bin /tmp/dev-kuiheng-1.img
+
+      - name: 构建 dev 第 2 遍并判 DETERMINISTIC
+        run: |
+          set -uo pipefail
+          make clean > /dev/null 2>&1 || true
+          make -j1 CC=gcc-12 STRICT=1 > /tmp/build-dev2.log 2>&1 || { tail -60 /tmp/build-dev2.log; exit 1; }
+          cp build/kernel.bin  /tmp/dev-kernel-2.bin
+          cp build/kuiheng.img /tmp/dev-kuiheng-2.img
+          fail=0
+          cmp_pair() {                  # 两遍构建逐字节比对（硬判据）
+            local a=$1 b=$2 label=$3 ha hb
+            if [ ! -f "$a" ] || [ ! -f "$b" ]; then
+              echo "FAIL  $label 缺少比对文件：$a / $b"
+              fail=1
+              return
+            fi
+            ha=$(sha256sum "$a" | cut -d' ' -f1)
+            hb=$(sha256sum "$b" | cut -d' ' -f1)
+            if [ "$ha" = "$hb" ]; then
+              echo "PASS  $label 两遍一致  $ha"
+            else
+              echo "FAIL  $label 两遍不一致（构建不确定）"
+              echo "  第 1 遍: $ha"
+              echo "  第 2 遍: $hb"
+              fail=1
+            fi
+          }
+          # 显式列举，不用循环拼文件名：kernel 与镜像的命名不同（dev-kernel / dev-kuiheng），
+          # 拼接会算出不存在的路径。
+          cmp_pair /tmp/dev-kernel-1.bin   /tmp/dev-kernel-2.bin   "dev kernel.bin"
+          cmp_pair /tmp/dev-kuiheng-1.img  /tmp/dev-kuiheng-2.img  "dev kuiheng.img"
+          exit $fail
+
+      - name: 构建 release
+        run: |
+          set -euo pipefail
+          make clean > /dev/null 2>&1 || true
+          make -j1 CC=gcc-12 STRICT=1 release > /tmp/build-release.log 2>&1 || { tail -60 /tmp/build-release.log; exit 1; }
+          tail -4 /tmp/build-release.log
+          cp build/kernel.bin  /tmp/release-kernel.bin
+          cp build/kuiheng.img /tmp/release-kuiheng.img
+
+      - name: 大小与结构（硬判据）
+        run: |
+          set -uo pipefail
+          fail=0
+          chk() {                       # 精确值类硬判据
+            local f=$1 want=$2 got
+            got=$(stat -c%s "$f")
+            if [ "$got" = "$want" ]; then echo "PASS  $(basename "$f")  $got B"
+            else echo "FAIL  $(basename "$f")  got $got B want $want B"; fail=1; fi
+          }
+          chk_le() {                    # 编译产物只做上限硬判据
+            local f=$1 max=$2 got
+            got=$(stat -c%s "$f")
+            if [ "$got" -le "$max" ] && [ "$got" -gt 0 ]; then echo "PASS  $(basename "$f")  $got B（上限 $max B）"
+            else echo "FAIL  $(basename "$f")  $got B 超出上限 $max B（要抬高 boot.asm 的 KERNEL_SECTORS）"; fail=1; fi
+          }
+
+          echo "== 大小 =="
+          chk_le /tmp/dev-kernel-1.bin     "$KERNEL_MAX_BYTES"
+          chk_le /tmp/release-kernel.bin   "$KERNEL_MAX_BYTES"
+          chk    /tmp/dev-kuiheng-1.img    "$IMG_BYTES"
+          chk    /tmp/release-kuiheng.img  "$IMG_BYTES"
+
+          echo
+          echo "== 映像结构 =="
+          for img in /tmp/dev-kuiheng-1.img /tmp/release-kuiheng.img; do
+            sz=$(stat -c%s "$img")
+            secs=$(( (sz - 512) / 512 ))
+            if [ "$sz" = "$IMG_BYTES" ] && [ "$secs" = "$KERNEL_SECTORS" ]; then
+              echo "PASS  $(basename "$img")  1 boot + $secs kernel sectors"
+            else
+              echo "FAIL  $(basename "$img")  结构不对（size=$sz sectors=$secs）"; fail=1
+            fi
+          done
+
+          echo
+          echo "== sha256（信息性，不作跨环境判据）=="
+          sha256sum /tmp/dev-kernel-1.bin /tmp/dev-kuiheng-1.img \
+                    /tmp/release-kernel.bin /tmp/release-kuiheng.img
+          exit $fail
+
+  # ── 2. BIOS / MBR 路径启动验收 ──────────────────────────────────────
+  boot-bios:
+    name: boot bios dev and release
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09  # v5.1.0
+        with:
+          fetch-depth: 0
+
+      - name: 装工具链 nasm / gcc-12 / QEMU
+        run: |
+          set -euo pipefail
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq nasm gcc-12 gcc-12-multilib binutils qemu-system-x86 python3
+          qemu-system-i386 --version | head -1
+
+      - name: 启动验收 dev（BIOS/MBR）
+        run: |
+          set -euo pipefail
+          make -j1 CC=gcc-12 > /tmp/build-dev.log 2>&1 || { tail -60 /tmp/build-dev.log; exit 1; }
+          python3 tools/verify/boot_verify.py \
+            --img build/kuiheng.img \
+            --work /tmp/vd-dev \
+            --expect dev \
+            --timeout 40
+
+      - name: 启动验收 release（BIOS/MBR）
+        run: |
+          set -euo pipefail
+          make clean > /dev/null 2>&1 || true
+          make -j1 CC=gcc-12 release > /tmp/build-rel.log 2>&1 || { tail -60 /tmp/build-rel.log; exit 1; }
+          python3 tools/verify/boot_verify.py \
+            --img build/kuiheng.img \
+            --work /tmp/vd-rel \
+            --expect release \
+            --timeout 40
+
+      - name: 失败时转储串口日志
+        if: failure()
+        run: |
+          for d in /tmp/vd-dev /tmp/vd-rel; do
+            echo "::group::$d"
+            ls -l "$d" 2>/dev/null || true
+            [ -f "$d/serial.log" ] && tail -120 "$d/serial.log" || echo "（无 serial.log）"
+            echo "::endgroup::"
+          done
+
+  # ── 3. UEFI / GOP 路径启动验收 ──────────────────────────────────────
+  boot-uefi:
+    name: boot uefi dev
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09  # v5.1.0
+        with:
+          fetch-depth: 0
+
+      - name: 装工具链 nasm / gcc-12 / QEMU / OVMF / mtools
+        run: |
+          set -euo pipefail
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq nasm gcc-12 gcc-12-multilib binutils \
+            qemu-system-x86 ovmf mtools dosfstools python3
+          qemu-system-x86_64 --version | head -1
+          dpkg-query -W -f='${Package}=${Version}\n' \
+            nasm gcc-12 gcc-12-multilib binutils qemu-system-x86 \
+            ovmf mtools dosfstools python3 | tee toolchain-versions.txt
+
+      - name: 定位 OVMF 固件
+        run: |
+          set -uo pipefail
+          OVMF_CODE=""
+          for c in /usr/share/OVMF/OVMF_CODE_4M.fd /usr/share/OVMF/OVMF_CODE.fd \
+                   /usr/share/edk2/x64/OVMF_CODE.fd /usr/share/edk2/x64/OVMF_CODE.4m.fd \
+                   /usr/share/ovmf/OVMF.fd /usr/share/qemu/OVMF.fd; do
+            if [ -f "$c" ]; then OVMF_CODE="$c"; break; fi
+          done
+          if [ -z "$OVMF_CODE" ]; then
+            OVMF_CODE=$(find /usr/share -maxdepth 5 -name 'OVMF_CODE*.fd' 2>/dev/null | head -1)
+          fi
+          if [ -z "$OVMF_CODE" ]; then
+            echo "::group::OVMF 固件诊断"
+            echo "-- /usr/share/OVMF --"; ls -l /usr/share/OVMF 2>&1 | head -20 || true
+            echo "-- /usr/share/qemu --"; ls -l /usr/share/qemu 2>&1 | head -20 || true
+            echo "::endgroup::"
+            echo "::error::找不到 OVMF 固件"
+            exit 1
+          fi
+          echo "OVMF: $OVMF_CODE"
+          echo "OVMF_CODE=$OVMF_CODE" >> "$GITHUB_ENV"
+
+      - name: 构建 EFI 应用与 ESP
+        run: |
+          set -euo pipefail
+          make -j1 CC=gcc-12 > /tmp/build-kernel.log 2>&1 || { tail -60 /tmp/build-kernel.log; exit 1; }
+          make -j1 CC=gcc-12 uefi > /tmp/build-uefi.log 2>&1 || { tail -60 /tmp/build-uefi.log; exit 1; }
+          make esp > /tmp/build-esp.log 2>&1 || { tail -60 /tmp/build-esp.log; exit 1; }
+          python3 tools/verify/efi_verify.py build-uefi/BOOTX64.EFI build-uefi/kernel.bin
+          file build-uefi/BOOTX64.EFI
+
+      - name: 启动验收 dev（UEFI/GOP）
+        run: |
+          set -euo pipefail
+          python3 tools/verify/uefi_verify.py \
+            --esp build-uefi/esp.img \
+            --ovmf "$OVMF_CODE" \
+            --work /tmp/uefi \
+            --expect dev \
+            --boot-timeout 90
+
+      - name: 失败时转储串口日志
+        if: failure()
+        run: |
+          echo "::group::/tmp/uefi"
+          ls -l /tmp/uefi 2>/dev/null || true
+          [ -f /tmp/uefi/serial.log ] && tail -120 /tmp/uefi/serial.log || echo "（无 serial.log）"
+          echo "::endgroup::"
