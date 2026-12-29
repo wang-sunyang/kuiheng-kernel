@@ -147,8 +147,19 @@ if [ "${CODE_HIT}" -gt 0 ]; then
         fi
       fi
     elif printf '%s' "${DESC}" | grep -Eqi 'no-build:[[:space:]]*[^[:space:]]'; then
-      say "通过：PR 描述含 no-build 理由（需维护者确认方可不发 Build）。"
-      say "提示：no-build 不做 Build 契约交叉校验；若实际包含用户可见变化，应按 BUILD_POLICY.md 发号并补契约块。"
+      # ---- 1c. no-build 必须附维护者确认行（change-policy 第一节 G1 行）----
+      head1 "no-build 维护者确认检查"
+      DESC_CLEAN="$(printf '%s\n' "${DESC}" | sed '/<!--/,/-->/d')"
+      if printf '%s\n' "${DESC_CLEAN}" | grep -Eqi '^[[:space:]>*-]*no-build-approved-by:[[:space:]]*[^[:space:]]'; then
+        say "通过：no-build 已附维护者确认行（no-build-approved-by）。"
+        say "提示：no-build 不做 Build 契约交叉校验；若实际包含用户可见变化，应按 BUILD_POLICY.md 发号并补契约块。"
+      else
+        say "阻断：PR 声明了 no-build，但正文缺少维护者确认行。"
+        say "      请在 PR 正文追加一行：no-build-approved-by: <维护者姓名或评论链接>"
+        say "      提交者自声明不构成批准；HTML 注释内的示例不计入校验。"
+        say "      依据：docs/engineering/change-policy.md 第一节 G1 行；CONTRIBUTING.md 7.2。"
+        FAIL=1
+      fi
     else
       say "阻断：触及代码路径，但 PR 描述既未给出 Build 号，也未给出 'no-build: <理由>'。"
       say "      规则见 docs/engineering/change-policy.md 第一节 G1/G2 行。"
