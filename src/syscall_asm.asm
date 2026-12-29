@@ -8,6 +8,7 @@ bits 32
 section .text
 
 extern syscall_dispatch
+extern process_exit_current     ; C: Build 023 进程退出（返回下一个进程的 ESP）
 extern kernel_resume_after_user ; C: dispatch next process / start multitasking
 global switch_to_user
 global syscall_stub
@@ -73,9 +74,33 @@ syscall_stub:
     iret                            ; back to ring 3
 
 .do_exit:
-    ; We are already in ring 0 (CPL=0) inside the syscall handler.
-    ; Restore a clean kernel stack and hand control back to the kernel,
-    ; which decides whether to launch the next process or start tasks.
+    ; Build 023: 退出不再丢掉上下文跳回内核，而是走进程生命周期闭环。
+    ; 这里仍站在「退出者自己的内核栈」上，所以 C 侧只做三件事：
+    ; 置 PS_EXITED、记退出码、把回收挂到 reclaim_pending；然后挑下一个
+    ; PS_ALIVE 进程，把它的 saved_esp 交回来。
+    ;
+    ; 为什么必须在汇编里拦：SYS_EXIT 的语义是「不返回」，而 syscall_stub
+    ; 的通用收尾是 popad + iret 回到原进程 —— 那就成了「退出了还在跑」。
+    ; 这也是 syscall.c 里 case SYS_EXIT 永远不可达的原因（D1）。
+    ;
+    ; 传入退出码：pushad 之后 [ebp+16] 就是 EBX，即 SYS_EXIT 的 code。
+    push dword [ebp + 16]           ; code = EBX
+    call process_exit_current
+    add esp, 4
+    test eax, eax
+    jz .exit_no_successor
+
+    ; EAX = 下一个进程的 saved_esp。帧形状与 irq0_stub 保存的完全一致
+    ; （[pushad 32B][EIP][CS][EFLAGS][userESP][userSS]），所以直接
+    ; popad + iret 就能接管它 —— 绝不能走 exc_common 的 add esp,8 那套。
+    mov esp, eax
+    popad
+    iret
+
+.exit_no_successor:
+    ; 没有任何可跑的进程：回落到内核（与 Build 009 起的旧行为一致）。
+    ; 此时 CR3 可能仍是退出者的 PD，C 侧 process_reclaim_pending() 会
+    ; 因为 reclaim_pending == current_proc 而跳过回收，不会自拆地板。
     mov esp, 0x90000                          ; clean kernel stack top
     jmp kernel_resume_after_user
 

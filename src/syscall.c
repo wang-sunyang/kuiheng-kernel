@@ -241,6 +241,45 @@ static void cmd_selftest(void)
      * 跨空间写互不影响，共享页仍指向同一物理页。详见 `iso` 命令。 */
     st_check("ADDR SPACE ISOLATION", isolation_selftest());
 
+    /* 9. Build 023: 进程生命周期结构一致性 + 零泄漏。
+     *
+     * 口径受 D3 约束：MAX_PROCESSES=2 启动即两槽常驻，不存在第 3 个空槽，
+     * 所以这里不做「临时占一个槽 -> 退出 -> 回收 -> 断言 PMM 净变化 0」，
+     * 改为断言**在任何状态下都成立的不变量**（启动态、退出态、崩溃重生后态
+     * 都通过）。真退出路径由 tools/verify/boot_verify.py 发 exitbg / iso 2
+     * 驱动验收，不进 selftest。
+     */
+    int lc_ok = 1;
+    unsigned int lc_ex = 0, lc_rc = 0, lc_fs = 0, lc_empty = 0;
+    unsigned int free_before = pmm_free_pages();
+    process_lifecycle_stats(&lc_ex, &lc_rc, &lc_fs);
+    for (int i = 0; i < MAX_PROCESSES; i++) {
+        struct proc_info pi;
+        struct proc_lifecycle lc;
+        if (process_info(i, &pi) != 0 || process_lifecycle_info(i, &lc) != 0) {
+            lc_ok = 0;
+            continue;
+        }
+        /* 9.1 alive 必须严格等于 (state == PS_ALIVE)，两个视图不得分叉。 */
+        if ((pi.alive != 0) != (pi.state == PS_ALIVE)) lc_ok = 0;
+        if (lc.state != pi.state || lc.exit_code != pi.exit_code) lc_ok = 0;
+        /* 9.2 PS_EMPTY 槽位必须零残留：私有页、堆页、saved_esp 全为 0。 */
+        if (lc.state == PS_EMPTY) {
+            lc_empty++;
+            if (lc.private_phys || lc.heap_pages_used || lc.saved_esp) lc_ok = 0;
+        }
+        /* 9.3 非 EMPTY 槽位必须真的持有可调度上下文。 */
+        if (lc.state == PS_ALIVE && !lc.saved_esp) lc_ok = 0;
+    }
+    /* 9.4 累计不变量：reclaimed == 当前 EMPTY 槽数，且 exited >= reclaimed
+     *     （崩溃重生只增 exited 不增 reclaimed，所以是 >=）。 */
+    if (lc_rc != lc_empty) lc_ok = 0;
+    if (lc_ex < lc_rc) lc_ok = 0;
+    if (lc_fs != lc_empty) lc_ok = 0;
+    /* 9.5 探针本身零副作用：前后 PMM 空闲页数必须一致。 */
+    if (pmm_free_pages() != free_before) lc_ok = 0;
+    st_check("PROC LIFECYCLE", lc_ok);
+
     kprint("  -------------------------\n", 28);
     kprint("  RESULT: ", 10);
     print_uint((unsigned int)st_pass);
@@ -261,13 +300,75 @@ static void cmd_selftest(void)
  * ============================================================ */
 #define KPS(lit) kprint((lit), (unsigned int)(sizeof(lit) - 1))
 
-static void cmd_iso(void)
+static void cmd_iso(const char *arg, unsigned int arglen)
 {
     struct iso_report r;
     int i;
 
-    static const char title[] = "\n=== ADDRESS SPACE ISOLATION (Build 022) ===\n";
+    static const char title[] = "\n=== ADDRESS SPACE ISOLATION (Build 023) ===\n";
     KPS(title);
+
+    /* Build 023（D5 更正）：`iso <pid>` —— 只看一个槽位。
+     * 已回收（PS_EMPTY）时输出 space: destroyed，这是 exitbg 的验收判据。 */
+    if (arg && arglen > 0) {
+        unsigned int pid = 0;
+        int bad = 0;
+        for (unsigned int k = 0; k < arglen; k++) {
+            if (arg[k] == ' ') continue;
+            if (arg[k] < '0' || arg[k] > '9') { bad = 1; break; }
+            pid = pid * 10u + (unsigned int)(arg[k] - '0');
+            if (pid > 100u) { bad = 1; break; }
+        }
+        if (bad || pid == 0 || pid > (unsigned int)MAX_PROCESSES) {
+            KPS("  Usage: iso [pid]  (pid = 1..");
+            print_uint((unsigned int)MAX_PROCESSES);
+            KPS(")\n");
+            return;
+        }
+        {
+            struct proc_info pi;
+            if (process_info((int)(pid - 1), &pi) != 0) {
+                KPS("  probe failed: space info unavailable\n");
+                return;
+            }
+            KPS("  proc");
+            print_uint(pid);
+            if (pi.state == PS_EMPTY) {
+                KPS("  state=EMPTY\n");
+                KPS("  space: destroyed\n");
+                return;
+            }
+            KPS(pi.state == PS_ALIVE ? "  state=ALIVE\n"
+                                     : "  state=EXITED (awaiting reclaim)\n");
+            {
+                struct space_info si;
+                if (process_space_info((int)(pid - 1), &si) == 0) {
+                    KPS("  cr3=");
+                    print_hex(si.cr3);
+                    KPS("  pt=");
+                    print_hex(si.pt0);
+                    KPS("  va=");
+                    print_hex(si.private_vaddr);
+                    KPS(" -> pa=");
+                    print_hex(si.private_phys);
+                    KPS("\n");
+                }
+            }
+        }
+        return;
+    }
+
+    /* 全量探针要求两个槽位都在跑（Build 022 的前提）。exitbg 之后
+     * proc2 的 pd/pt 已清零，isolation_probe() 会返回 -1；这里先说清楚
+     * 原因，免得看到 "probe failed" 猜不出是槽位没了。 */
+    {
+        struct proc_info pa, pb;
+        if (process_info(0, &pa) == 0 && process_info(1, &pb) == 0 &&
+            (pa.state != PS_ALIVE || pb.state != PS_ALIVE)) {
+            KPS("  full probe needs both slots ALIVE; use `iso <pid>` for one slot\n");
+            return;
+        }
+    }
 
     if (isolation_probe(&r) != 0) {
         KPS("  probe failed: space info unavailable\n");
@@ -354,7 +455,9 @@ static int ipc_recv(char *dst, unsigned int maxlen)
 /* `ps`: dump the process table through kprint. */
 static void cmd_ps(void)
 {
-    static const char hdr[] = "\n PID  ST  SWITCH  RS  FAULT  EIP\n";
+    static const char hdr[] = "\n PID  ST  SWITCH  RS  FAULT  EIP      XC\n";
+    unsigned int exited = 0, reclaimed = 0, free_slots = 0;
+
     kprint(hdr, sizeof(hdr) - 1);
     for (int i = 0; i < MAX_PROCESSES; i++) {
         struct proc_info pi;
@@ -362,12 +465,35 @@ static void cmd_ps(void)
         kprint("  ", 2);
         print_uint((unsigned int)(i + 1));
         kprint(pi.is_current ? "  *" : "   ", 3);
-        kprint(pi.alive ? " R " : " D ", 3);
+        /* Build 023（D5 更正）：三态取代原来的 R/D 二态 ——
+         *   R = 可调度，X = 已退出待回收，- = 槽位空闲（资源已交还）。 */
+        if (pi.state == PS_ALIVE)       kprint(" R ", 3);
+        else if (pi.state == PS_EXITED) kprint(" X ", 3);
+        else                            kprint(" - ", 3);
         print_uint(pi.switches); kprint("  ", 2);
         print_uint(pi.respawns); kprint("  ", 2);
         print_uint(pi.fault_vec); kprint("  ", 2);
-        print_uint(pi.fault_eip); kprint("\n", 1);
+        print_uint(pi.fault_eip); kprint("  ", 2);
+        /* 崩溃退出码是 0xFFFFFFFF，打十位数字没意义，用 -- 表示。 */
+        if (pi.exit_code == PROC_EXIT_FAULT) kprint("--", 2);
+        else print_uint(pi.exit_code);
+        kprint("\n", 1);
     }
+
+    /* Build 023（Q2 决议）：生命周期三项汇总放 ps 末尾。
+     * 不塞进 stats —— stats 是 Build 015 的 syscall 审计表，
+     * 进程计数混进去语义会串，且 EXIT 槽本就被 .do_exit 钉死为 0（D4）。 */
+    process_lifecycle_stats(&exited, &reclaimed, &free_slots);
+    kprint("  -------------------------\n", 28);
+    kprint("  lifecycle: exited=", 20);
+    print_uint(exited);
+    kprint(" reclaimed=", 11);
+    print_uint(reclaimed);
+    kprint(" stk_free=", 10);
+    print_uint(free_slots);
+    kprint("/", 1);
+    print_uint((unsigned int)MAX_PROCESSES);
+    kprint("\n", 1);
 }
 
 /* `stats`: per-syscall call counts.  Names are fixed, never user strings. */
@@ -532,7 +658,8 @@ static unsigned int sys_exec(const char *cmd, unsigned int len)
         static const char s[] =
             "\nCommands: help  uname  ver  whoami  ls  cat <file>\n"
             "          write <file> <text>  echo <text>  killbg (respawn demo)\n"
-            "          ps  uptime  stats  mem  shm  iso  selftest  sleep <ms>\n";
+            "          ps  uptime  stats  mem  shm  iso [pid]  selftest  sleep <ms>\n"
+            "          exitbg (proc2 exits and is reclaimed)\n";
         kprint(s, sizeof(s) - 1);
         return 1;
     }
@@ -552,7 +679,7 @@ static unsigned int sys_exec(const char *cmd, unsigned int len)
     if (str_eq(cmd, "ver", len)) {
         static const char s[] =
             "\n" KH_PRODUCT_CJK " " KH_PRODUCT_ASCII " " KH_VERSION
-            " - Build 022 - ring3 shell + NGFS + respawn + audit + IPC + heap + shm + iso + selftest + sleep\n";
+            " - Build 023 - ring3 shell + NGFS + respawn + audit + IPC + heap + shm + iso + selftest + sleep + lifecycle\n";
         kprint(s, sizeof(s) - 1);
         return 1;
     }
@@ -565,8 +692,42 @@ static unsigned int sys_exec(const char *cmd, unsigned int len)
     if (str_eq(cmd, "ps", len)) { cmd_ps(); return 1; }
     if (str_eq(cmd, "mem", len)) { cmd_mem(); return 1; }
     if (str_eq(cmd, "shm", len)) { cmd_shm(); return 1; }
-    /* Build 022: `iso` —— 地址空间隔离探针（阶段 A1）。 */
-    if (str_eq(cmd, "iso", len)) { cmd_iso(); return 1; }
+    /* Build 022: `iso` —— 地址空间隔离探针（阶段 A1）。
+     * Build 023: 支持 `iso <pid>` 单槽视图，已回收槽位输出 space: destroyed。 */
+    if (str_eq(cmd, "iso", len)) { cmd_iso(0, 0); return 1; }
+    if (len >= 4 && cmd[0]=='i' && cmd[1]=='s' && cmd[2]=='o' && cmd[3]==' ') {
+        cmd_iso(cmd + 4, len - 4);
+        return 1;
+    }
+    /* Build 023（Q1 决议）：`exitbg` —— 让后台进程（proc2）主动退出并当场回收。
+     * 这是 ADR-0004 第六节三项验证的驱动命令：退出后 `ps` 汇总行应见
+     * exited=1 reclaimed=1，`iso 2` 应见 space: destroyed。
+     * 注意：退出后 selftest 第 6/7 项（要求两个进程都在跑）不再成立，
+     * 所以验收顺序必须 selftest 在前、exitbg 在后。 */
+    if (str_eq(cmd, "exitbg", len)) {
+        int r = process_terminate(1, 0);
+        if (r == 1) {
+            unsigned int ex = 0, rc = 0, fsl = 0;
+            process_lifecycle_stats(&ex, &rc, &fsl);
+            KPS("\nexitbg: proc2 -> PS_EXITED, space reclaimed\n");
+            KPS("  lifecycle: exited=");
+            print_uint(ex);
+            KPS(" reclaimed=");
+            print_uint(rc);
+            KPS(" stk_free=");
+            print_uint(fsl);
+            KPS("/");
+            print_uint((unsigned int)MAX_PROCESSES);
+            KPS("\n");
+        } else if (r == 0) {
+            KPS("\nexitbg: proc2 already gone (nothing to do)\n");
+        } else if (r == -2) {
+            KPS("\nexitbg: refused - that is the current process\n");
+        } else {
+            KPS("\nexitbg: invalid pid\n");
+        }
+        return 1;
+    }
     if (str_eq(cmd, "selftest", len)) { cmd_selftest(); return 1; }
     /* Build 021: `sleep <ms>` — decimal argument, capped by SYS_SLEEP. */
     if (len >= 6 && cmd[0]=='s' && cmd[1]=='l' && cmd[2]=='e' &&
@@ -824,8 +985,12 @@ unsigned int syscall_dispatch(unsigned int num, unsigned int a,
         return a;
 
     case SYS_EXIT:
-        /* The assembly stub handles the actual ring3->ring0 return.
-         * We simply mark the current task as finished here. */
+        /* Build 023（D1 更正）：本分支**不可达**，不是"执行了但没回收"。
+         * syscall_asm.asm 的 syscall_stub 在 `call syscall_dispatch` 之前
+         * 就用 `cmp esi, 2 / je .do_exit` 把 SYS_EXIT 截走了，真正的退出
+         * 语义在 .do_exit -> process_exit_current() 里。保留此分支只为
+         * syscall 编号表完整；返回 0 不代表"退出成功"，而是永远没有
+         * 调用者能看到这个值（这也是 `stats` 的 EXIT 槽恒为 0 的原因）。 */
         return 0;
 
     default:

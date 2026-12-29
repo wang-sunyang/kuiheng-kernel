@@ -23,6 +23,12 @@
 
 ## 三、Build 契约块
 
+#### Build 023 — 进程生命周期闭环 / Process lifecycle closure
+- **主题**：为已声明的 `SYS_EXIT`（编号 2，`EBX = exit code`）补上真正的生命周期——`PS_ALIVE → PS_EXITED → PS_EMPTY → 槽位可复用`。改点在汇编 `.do_exit`（`SYS_EXIT` 从不进 `syscall_dispatch`，故 `case SYS_EXIT` 是不可达死代码，此处仅补注释）与新增的 `process_exit_current()` / `process_terminate()` / `process_reclaim_pending()`；`space_destroy()` 固定顺序为「私有页 → 堆页 → 清 pd/pt 内容 → 清 `saved_esp` → 标 `PS_EMPTY`」。`alive` 字段删除，改由 `enum proc_state` 单一真源派生。shell 新增 `exitbg`（proc2 主动退出并当场回收），`ps` 扩为 `R`/`X`/`-` 三态并加 `XC` 退出码列与末尾 `lifecycle` 汇总行，`iso` 支持可选 PID 并对已回收槽位输出 `space: destroyed`，`selftest` 增第 9 项 `PROC LIFECYCLE`。ADR：`docs/adr/0004-process-exit-and-reclaim.md`（同 PR 修正 D1/D2 等六处表述偏差，状态仍为「提议（待维护者定稿）」）。不新增源文件、不改 `Makefile`、不改 `verify.yml`。
+- **验收**：`make STRICT=1` 通过（0 warning）→ `selftest` 输出 `9 passed, 0 failed`（第 9 项 `PROC LIFECYCLE`）→ `ps` 可见两进程 `R` 与末尾 `lifecycle: exited=0 reclaimed=0 stk_free=0/2` → `exitbg` 输出 `proc2 -> PS_EXITED, space reclaimed` 且汇总行变 `reclaimed=1 stk_free=1/2` → `ps` 中 proc2 显示 `-` → `iso 2` 输出 `state=EMPTY` 与 `space: destroyed`，且 shell 继续响应。构建期：`kernel.bin` 49319 B（≤ 65536）、`kuiheng.img` 66048 B、两次独立构建 sha256 一致；段边界 `_kernel_end=0x4e000`（较 master +0x2000，仍低于 `PROC_PRIVATE_VADDR=0x60000`）。运行期验收由 `tools/verify/boot_verify.py` 驱动（真 PS/2 键盘 + VGA 回读），BIOS/UEFI 双路径由 CI `verify.yml` 覆盖。
+- **已知限制**：`MAX_PROCESSES=2` 启动即满槽，`exitbg` 腾出的 `PS_EMPTY` 槽没有创建入口去消费，「回收 → 复用」的完整闭环只由第 9 项结构不变量与 `stk_free` 计数间接佐证，缺真跑复用的证据；回收延迟到 timer tick / `kernel_resume_after_user()` 执行，`PS_EXITED → PS_EMPTY` 之间有一个 tick 的窗口；`process_terminate()` 无进程间权限模型（当前只被内部 `exitbg` 使用）；栈槽复用前不清零旧内容；`exited` 把崩溃也计入（崩溃是退出的一种），因此跑过 `killbg` 后 `exited` 会比 `reclaimed` 多 1。
+- **不包含**：`wait` / 退出码的消费者与进程树、扩大 `MAX_PROCESSES` 或新增进程创建入口、进程间信号与权限、`fork`/`exec` 语义、动态槽位回收复用、真实硬件验证。
+
 #### Build 022 — 地址空间隔离可验证切片 / Address-space isolation slice
 - **主题**：把「每个进程有独立页表」从代码断言变成运行时证据——新增只读 `process_space_info()` 与 `src/isolation.{c,h}`，shell 增加 `iso` 命令逐项打印两进程 CR3 / PDE0 页表 / 私有页物理页，并做一次可复原的跨空间写；`selftest` 第 8 项接入同一探针。不新增映射能力、不改 `int 0x80` ABI、不改内存布局。ADR：`docs/adr/0003-address-space-isolation-slice.md`。
 - **验收**：`make` → `iso` → 两进程 `cr3`/`pt`/私有页物理页互不相同，`va=0x60000` 在两空间落到不同物理页、在内核空间为恒等映射，共享页 `0xB0000` 两空间指向同一物理页，跨空间写后另一侧字节不变且已复原，`RESULT: 8 passed, 0 failed`；`selftest` 8 项全 `[PASS]`；段边界不变（`kh_user_text_start=0x19000`、`kh_user_text_end=0x1915c`、`kh_user_data_start=0x1a000`、`kh_user_data_end=0x1a0a7`、`_kernel_end=0x4c000`），`kernel.bin` 41127 B、`kuiheng.img` 66048 B；BIOS/UEFI 双路径引导验收由 CI `kuiheng-build013-uefi` 覆盖。

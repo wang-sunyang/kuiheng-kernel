@@ -29,7 +29,7 @@ kuiheng
 
 *上图是 Build 021 在 QEMU 中运行——毫秒级 `sleep` 系统调用（PIT ch2 忙等）+ `selftest` 健康检查；顺带修正了过时的 CI 断言文案以反映崩溃自愈。*
 
-**最新公开 Build 为 022**——地址空间隔离切片（`iso` 打印两个进程的 CR3 / PDE0 表 / 私有页物理帧，并做一次可复原的跨空间写；`selftest` 扩到 8 项；不改 ABI、不改内存布局，见 ADR-0003）。Build 022 的构建截图尚未补齐（见 `docs/tech-debt.md` TD-9），因此上图未替换——用文字说明真实状态，而不是让人误以为已有更新的截图。
+**最新公开 Build 为 023**——进程生命周期闭环：`exitbg` 当场终止后台进程并释放其私有页与堆，而 shell 继续运行；`ps` 新增 `X`/`-` 状态与 `exited` / `reclaimed` / `stk_free` 汇总行；`iso <pid>` 可单槽查看，包括已销毁的槽位；`selftest` 扩到 9 项（ADR-0004）。Build 022 与 023 的构建截图尚未补齐（见 `docs/tech-debt.md` TD-9），因此上图未替换——用文字说明真实状态，而不是让人误以为已有更新的截图。
 
 ### 仓库名与 sysname
 
@@ -228,14 +228,13 @@ kuiheng-kernel/
 
 ## 构建记录
 
-> **滚动窗口。** 本表只保留**最近 10 个 Build**（当前为 013–022）。
+> **滚动窗口。** 本表只保留**最近 10 个 Build**（当前为 014–023）。
 > 001–012 的里程碑、以及每个 Build 的一句话归并，见 [CHANGELOG.md](CHANGELOG.md) 的 Build 归并表；
 > 逐 Build 技术叙述仍在 [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md)。下一个 Build 落地时，
 > 把本表最老的一行旋出到该归并表——**本表不得长过 10 行**。
 
 | 构建 | 日期 | 里程碑 |
 |------|------|--------|
-| 013 | 2026-12-15 | 系统调用参数安全、启动崩溃修复、PS/2 set-1 键位表纠正、`uname -s` 下标修复、VGA mode 13h 引导页、GETPID、shift/caps 层、64 位后台计数、16×16 中文兜底——经 PR #1 合入 `master`；随后补 UEFI 引导——PE32+ EFI 应用 + GOP 帧缓冲输出 + UEFI 内存表翻 E820 + 64→32 位垫片，纯 UEFI 固件无需 CSM，同一份 `kernel.bin` 两条引导路径并存 |
 | 014 | 2026-12-15 | 进程自愈重生——可重入的 `process_reset`、在下一 tick 安全延迟重生、`rs=` 计数；`killbg` 演示从"永久死亡"变为"故障→隔离→重生→恢复调度" |
 | 015 | 2026-12-15 | 可观测性——`ps` 进程表、`uptime`（PIT tick）、`SYS_PS/UPTIME/STATS`、每系统调用审计计数 |
 | 016 | 2026-12-16 | 引导页节奏——发布版 `presents` 后 350ms 呼吸（PIT ch2 忙等、单一真源 `KH_BANNER_DELAY_MS`、`FAST_BOOT` 跳过）|
@@ -245,6 +244,7 @@ kuiheng-kernel/
 | 020 | 2026-12-17 | 集成自检——`selftest` 验证 PMM/堆/NGFS/IPC/brk/SHM/调度 7 项、无副作用 |
 | 021 | 2026-12-18 | 毫秒休眠——`SYS_SLEEP`（PIT ch2 忙等，1..5000ms）、审计表 16→32、修正过时 CI 文案 |
 | 022 | 2026-12-23 | 地址空间隔离可验证切片——`iso` 命令打印两进程 CR3/PDE0 页表/私有页物理页并做可复原跨空间写，`selftest` 增至 8 项；纯只读探针，不改 ABI 与内存布局（ADR-0003）|
+| 023 | 2026-12-29 | 进程生命周期闭环——用显式 `PS_EMPTY` / `PS_ALIVE` / `PS_EXITED` 取代布尔 `alive`；`exitbg` 当场终止后台进程并回收其物理页；`ps` 增加 `X`/`-` 状态与 `lifecycle: exited= reclaimed= stk_free=` 汇总行；`selftest` 增至 9 项；原先不可达的 `SYS_EXIT` C 分支改为注明，汇编 `.do_exit` 成为真实退出路径（ADR-0004）|
 
 ### Build 契约
 

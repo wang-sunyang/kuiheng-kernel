@@ -25,6 +25,24 @@
 #define PROC_KERNEL_STACK_SIZE 0x1000u
 #define PROC_USER_STACK        0x94000u
 
+/* --- Build 023: 进程生命周期状态 ---
+ * 三态取代原先只有 `alive` 的二态。`alive` 不再是独立字段：它一律由
+ * state 派生，struct proc_info.alive 只是给旧调用方（selftest 第 6 项）
+ * 保留的只读派生值，避免两处布尔各自漂移。
+ *   PS_EMPTY  : 槽位空闲，资源已全部交还，saved_esp == 0，栈槽可复用
+ *   PS_ALIVE  : 可被调度（正在跑或等待被抢占）
+ *   PS_EXITED : 已退出、尚未回收（延迟回收窗口内可见）
+ */
+enum proc_state {
+    PS_EMPTY  = 0,
+    PS_ALIVE  = 1,
+    PS_EXITED = 2
+};
+
+/* 非正常退出的退出码：用户态崩溃隔离路径（process_kill_current）写入。
+ * 正常退出的退出码来自 SYS_EXIT 的 EBX。 */
+#define PROC_EXIT_FAULT        0xFFFFFFFFu
+
 /* Set up page directories, private data pages and initial kernel frames. */
 void process_init(void);
 
@@ -44,7 +62,9 @@ char *process_private_page(int idx);
 
 /* --- Build 015: observability (read-only snapshot) --- */
 struct proc_info {
-    int  alive;
+    int  alive;                  /* 派生值：state == PS_ALIVE（Build 023） */
+    int  state;                  /* Build 023: enum proc_state，alive 的唯一真源 */
+    unsigned int exit_code;      /* Build 023: 正常退出码 / PROC_EXIT_FAULT */
     int  is_current;
     unsigned int switches;
     unsigned int respawns;
@@ -124,5 +144,51 @@ unsigned int process_kill_current(unsigned int vec, unsigned int err,
  * run (used by the `killbg` shell command to demo fault isolation).
  * Returns 1 on success, 0 if the index is invalid or the process is dead. */
 int process_inject_fault(int idx);
+
+/* ============================================================
+ *  Build 023: 进程生命周期闭环（退出 -> 回收 -> 槽位复用）
+ *
+ *  设计约束（来自 ADR-0004 + Build 023 实施前源码核对 D1/D2）：
+ *    - SYS_EXIT 由 syscall_stub 的 `.do_exit` 分支拦截，从不进入
+ *      syscall_dispatch()，所以退出语义只能实现在汇编 + 本文件的入口；
+ *    - pd[]/pt[] 是 spaces[] 内嵌静态数组、不是 PMM 页，回收时只需交还
+ *      private_phys（私有页）与 heap_pages[]（Build 018 堆页），
+ *      再把 pd/pt 内容清零、saved_esp 清零、槽位标 PS_EMPTY；
+ *    - 正在跑的进程退出的瞬间，我们仍站在它自己的内核栈上，
+ *      因此「回收」必须延迟到别的栈上执行。
+ * ============================================================ */
+
+/* 当前进程主动退出（由 .do_exit 调用）。置 PS_EXITED、记录退出码、
+ * 累计退出计数 +1，并把回收挂到 reclaim_pending。
+ * 返回下一个 PS_ALIVE 进程的 saved_esp（标准 popad;iret 帧形状），
+ * 没有可跑进程时返回 0（调用方回落 kernel_resume_after_user）。 */
+unsigned int process_exit_current(unsigned int code);
+
+/* 终止指定进程。调用方不能是 idx 自己（自己退出走 process_exit_current）。
+ * 目标非当前进程，因此回收可当场完成。
+ * 返回 1 = 本次终止，0 = 目标本来就不在跑（幂等），
+ *      -1 = idx 越界，-2 = 目标是当前进程。 */
+int process_terminate(int idx, unsigned int code);
+
+/* 处理延迟回收。必须在「不是被回收进程自己的内核栈」上调用：
+ * kernel.c 的 kernel_resume_after_user()（已在 0x90000 干净栈）与
+ * process_timer_tick()（已在下一个进程的内核栈）都满足。 */
+void process_reclaim_pending(void);
+
+/* 生命周期汇总：累计退出次数、累计回收次数、空闲栈槽数（PS_EMPTY 数）。
+ * 任一指针可传 0（不关心该项）。 */
+void process_lifecycle_stats(unsigned int *exited, unsigned int *reclaimed,
+                             unsigned int *free_slots);
+
+/* 单槽只读探针，供 selftest 做结构一致性与零泄漏断言。 */
+struct proc_lifecycle {
+    int state;                      /* enum proc_state */
+    unsigned int exit_code;
+    unsigned int saved_esp;         /* PS_EMPTY 时必须为 0 */
+    unsigned int private_phys;      /* PS_EMPTY 时必须为 0 */
+    unsigned int heap_pages_used;   /* heap_pages[] 非 0 的条目数，PS_EMPTY 时 0 */
+};
+/* 返回 0 成功；idx 越界或 out 为空返回 -1。 */
+int process_lifecycle_info(int idx, struct proc_lifecycle *out);
 
 #endif

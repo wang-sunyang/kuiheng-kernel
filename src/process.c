@@ -23,13 +23,14 @@ struct process_space {
     unsigned int kernel_stack_top;                          /* top of this proc's kernel stack */
     unsigned int saved_esp;                                 /* saved ESP (interrupt frame) */
     unsigned int switches;                                  /* times scheduled */
-    int alive;                                              /* Build 013: 0 = killed */
     unsigned int fault_vec;                                 /* Build 013: last fault */
     unsigned int fault_err;
     unsigned int fault_eip;
     unsigned int respawns;                                  /* Build 014: times revived */
     unsigned int heap_brk;                                   /* Build 018: program break */
     unsigned int heap_pages[USER_HEAP_MAX_PAGES];            /* physical pages backing heap */
+    int state;                                               /* Build 023: enum proc_state */
+    unsigned int exit_code;                                  /* Build 023: 退出码 */
 };
 
 static struct process_space spaces[MAX_PROCESSES];
@@ -41,6 +42,19 @@ int process_mode = 0;                     /* 1 while preempting user processes *
 /* Build 014: 待重生的进程槽位（-1 = 无）。异常返回时仍站在死进程的内核栈上，
  * 不能当场 reset；延迟到下一次 timer tick（已切到别的栈）安全重生。 */
 static int respawn_pending = -1;
+/* Build 023: 待回收的进程槽位（-1 = 无）。正常退出时我们同样站在自己的
+ * 内核栈上，释放内核栈槽与私有页必须推迟到别的栈上做。
+ * 与 respawn_pending 互斥：崩溃走重生，主动退出走回收。 */
+static int reclaim_pending = -1;
+/* Build 023: 累计计数器（只增不减，掉电清零）。 */
+static unsigned int lifecycle_exited = 0;      /* 进入 PS_EXITED 的次数 */
+static unsigned int lifecycle_reclaimed = 0;   /* 完成回收（-> PS_EMPTY）的次数 */
+
+/* Build 023: 状态判定唯一出处 —— `alive` 不再作为独立字段存在。 */
+static int ps_alive(const struct process_space *s)
+{
+    return s->state == PS_ALIVE;
+}
 
 /* Assembly helper: load an ESP and `popad + iret` into the frame. */
 extern void start_first_task(unsigned int esp);
@@ -217,7 +231,13 @@ static void process_reset(int p)
                                   : (unsigned int)(unsigned long)user_program;
     s->saved_esp = build_initial_frame(s->kernel_stack_top, entry, PROC_USER_STACK);
     s->switches   = 0;
-    s->alive      = page ? 1 : 0;
+    /* Build 023: state 是唯一的存活真源。分配不到私有页就没有可跑的用户
+     * 空间，标 PS_EMPTY（而不是旧代码那种 alive=0 的二态假装）。
+     * 配套：PS_EMPTY 槽必须 saved_esp == 0（selftest 第 9 项的不变量），
+     * 所以分配失败时把刚才建好的初始帧地址作废，不留一个可跳转的帧。 */
+    s->state      = page ? PS_ALIVE : PS_EMPTY;
+    if (!page) s->saved_esp = 0;
+    s->exit_code  = 0;
     s->fault_vec  = 0;
     s->fault_err  = 0;
     s->fault_eip  = 0;
@@ -295,7 +315,8 @@ static void show_stats(int active)
      * 计数器是 64 位（0x60004 低 / 0x60008 高）。原来按单字节读、用户程序
      * 也是 inc byte，256 次自增就回绕，屏上跳回 0（32 位也撑不住，实测
      * 约 42 秒一圈）。 */
-    unsigned long long cb = spaces[1].alive ? read_counter(1) : 0;
+    unsigned long long cb = (spaces[1].state == PS_ALIVE && spaces[1].private_phys)
+                            ? read_counter(1) : 0;
 
     char line[96];
     int n = 0;
@@ -330,7 +351,7 @@ void process_sched_start(void)
      * 一个都没有就在屏上报错停住。 */
     int first = -1;
     for (int i = 0; i < MAX_PROCESSES; i++) {
-        if (spaces[i].alive) { first = i; break; }
+        if (ps_alive(&spaces[i])) { first = i; break; }
     }
     if (first < 0) {
         kpanic_puts(24, "no runnable process: pmm out of pages", 0x4F);
@@ -363,6 +384,14 @@ unsigned int process_timer_tick(unsigned int current_esp)
         spaces[rp].respawns++;
     }
 
+    /* Build 023: 处理延迟回收。此刻已在 current_proc 的内核栈上，
+     * 而 reclaim_pending 指向的是主动退出时的那个进程，两者不同 ——
+     * 可以安全地释放它的私有页/堆页并清掉 pd/pt 与 saved_esp。
+     * 与 respawn_pending 互斥：崩溃重生不回收，主动退出只回收不重生。 */
+    if (reclaim_pending >= 0 && reclaim_pending != current_proc) {
+        process_reclaim_pending();
+    }
+
     /* Build 013 boot fix: 只切到还活着的进程。
      * 原来是固定 round-robin 到 (current+1)%N，被 #PF 杀掉的进程
      * 照样会被切过去 —— 实测 killbg 之后同一地址的 #PF 反复刷了
@@ -371,10 +400,10 @@ unsigned int process_timer_tick(unsigned int current_esp)
     int next = current_proc;
     for (int k = 1; k <= MAX_PROCESSES; k++) {
         int n = (current_proc + k) % MAX_PROCESSES;
-        if (spaces[n].alive) { next = n; break; }
+        if (ps_alive(&spaces[n])) { next = n; break; }
     }
     if (next == current_proc) {
-        if (spaces[current_proc].alive) return current_esp;  /* 只有自己在跑 */
+        if (ps_alive(&spaces[current_proc])) return current_esp;  /* 只有自己在跑 */
         kpanic_puts(24, "no runnable process - system idle", 0x4F);
         for (;;) __asm__ volatile ("cli; hlt");
     }
@@ -406,7 +435,9 @@ int process_info(int idx, struct proc_info *out)
 {
     if (idx < 0 || idx >= MAX_PROCESSES || !out) return -1;
     struct process_space *s = &spaces[idx];
-    out->alive      = s->alive;
+    out->alive      = ps_alive(s) ? 1 : 0;
+    out->state      = s->state;
+    out->exit_code  = s->exit_code;
     out->is_current = (idx == current_proc) ? 1 : 0;
     out->switches   = s->switches;
     out->respawns   = s->respawns;
@@ -590,7 +621,12 @@ unsigned int process_kill_current(unsigned int vec, unsigned int err,
 {
     int dead = current_proc;
     struct process_space *me = &spaces[dead];
-    me->alive     = 0;
+    /* Build 023: 崩溃也是「退出」，只是走延迟重生（respawn_pending）而不是
+     * 回收。这里同样置 PS_EXITED，好让 `ps` 如实显示 X 态与退出码；
+     * 重生时 process_reset() 会把它推回 PS_ALIVE。 */
+    if (me->state == PS_ALIVE) lifecycle_exited++;
+    me->state     = PS_EXITED;
+    me->exit_code = PROC_EXIT_FAULT;
     me->fault_vec = vec;
     me->fault_err = err;
     me->fault_eip = eip;
@@ -606,7 +642,7 @@ unsigned int process_kill_current(unsigned int vec, unsigned int err,
     /* 选下一个存活进程。 */
     for (int k = 1; k <= MAX_PROCESSES; k++) {
         int n = (dead + k) % MAX_PROCESSES;
-        if (spaces[n].alive && spaces[n].saved_esp) {
+        if (ps_alive(&spaces[n]) && spaces[n].saved_esp) {
             current_proc = n;
             write_cr3((unsigned int)(unsigned long)spaces[n].pd);
             tss_set_kernel_stack(spaces[n].kernel_stack_top - 16, KERNEL_DS);
@@ -645,11 +681,176 @@ unsigned int exception_isr(unsigned int *frame)
 int process_inject_fault(int idx)
 {
     if (idx < 0 || idx >= MAX_PROCESSES) return 0;
-    if (!spaces[idx].alive || !spaces[idx].saved_esp) return 0;
+    if (!ps_alive(&spaces[idx]) || !spaces[idx].saved_esp) return 0;
     /* saved_esp points at EDI: [0..7] = pushad, [8] = EIP, [9] = CS,
      * [10] = EFLAGS.  Build 013 boot fix: 原来写的是 f[10]，实际改的是
      * EFLAGS（IF 被清掉，后台进程再也不被抢占），EIP 一点没动。 */
     unsigned int *f = (unsigned int *)(unsigned long)spaces[idx].saved_esp;
     f[8] = 0xDEADBEEF;               /* 未映射地址 -> 用户态 #PF */
     return 1;
+}
+
+/* ============================================================
+ *  Build 023: 进程生命周期闭环（退出 -> 回收 -> 槽位复用）
+ *
+ *  与 Build 013 崩溃隔离的分工，两条路互斥：
+ *    崩溃（#PF/#GP）：process_kill_current -> respawn_pending -> 重生
+ *                     槽位留着复用，respawns++；
+ *    主动退出：       PS_EXITED -> reclaim_pending（或 terminate 当场）
+ *                     -> space_destroy -> PS_EMPTY，资源全部交还 PMM。
+ *
+ *  为什么回收必须换栈：主动退出发生在 int 0x80 里，我们正站在
+ *  「退出者自己的内核栈」上。释放它的私有页还勉强安全，但清它的
+ *  pd/pt 与栈槽就等于把自己脚下的地板拆了。所以统一走延迟回收。
+ * ============================================================ */
+
+/* 把该槽位占用的物理内存交还 PMM。
+ * 更正 D2：pd[]/pt[] 是 spaces[] 的内嵌静态数组（落在内核 .bss），
+ * 不是 PMM 分配的页 —— 这里不 free 它们，只解除 PT 里的悬挂映射，
+ * 交还两样真东西：private_phys（PROC_PRIVATE_VADDR 的备份页）
+ * 与 heap_pages[]（Build 018 堆页）。 */
+static void space_release_pages(struct process_space *s)
+{
+    unsigned int i;
+
+    if (s->private_phys) {
+        s->pt[PROC_PRIVATE_VADDR >> 12] = 0;          /* 解除悬挂映射 */
+        pmm_free_page((void *)(unsigned long)s->private_phys);
+        s->private_phys = 0;
+    }
+    for (i = 0; i < USER_HEAP_MAX_PAGES; i++) {
+        if (s->heap_pages[i]) {
+            unsigned int vaddr = USER_HEAP_VADDR + i * 0x1000u;
+            s->pt[vaddr >> 12] = 0;
+            pmm_free_page((void *)(unsigned long)s->heap_pages[i]);
+            s->heap_pages[i] = 0;
+        }
+    }
+    s->heap_brk = USER_HEAP_VADDR;
+}
+
+/* 回收一个已退出（或本来就空闲）的槽位，推到 PS_EMPTY 可复用。
+ *
+ * 前提：调用者不能站在 s 自己的内核栈/地址空间上。所有调用点都满足：
+ *   process_terminate()      —— 目标是别的进程；
+ *   process_reclaim_pending() —— 从 timer tick（已在下一个进程的栈）
+ *                                或 kernel 的 0x90000 干净栈进入。
+ *
+ * 顺序按 ADR-0004（经 D2 更正）：
+ *   私有页 -> 堆页 -> 清 pd/pt 内容 -> 清 saved_esp -> 标 PS_EMPTY。 */
+static void space_destroy(int idx)
+{
+    struct process_space *s = &spaces[idx];
+    int i;
+
+    if (s->state == PS_EMPTY && !s->saved_esp) return;   /* 已回收，幂等 */
+
+    /* 防御：CR3 若仍是它，说明我们正站在它的地址空间上，清 pd/pt 会
+     * 当场把自己拆掉。调用点已保证不会，这里兜一层而不是硬着头皮清。 */
+    if (read_cr3() == (unsigned int)(unsigned long)s->pd) return;
+
+    space_release_pages(s);
+
+    for (i = 0; i < 1024; i++) {
+        s->pt[i] = 0;
+        s->pd[i] = 0;
+    }
+
+    s->saved_esp = 0;
+    s->state     = PS_EMPTY;
+    s->exit_code = 0;
+    lifecycle_reclaimed++;
+}
+
+/* 终止指定进程。调用方不是它自己（自己退出走 process_exit_current）。
+ * 目标不是当前进程，所以回收可以当场完成 —— 这正是 `exitbg` 能立刻
+ * 看到 exited=1 / reclaimed=1 的原因。 */
+int process_terminate(int idx, unsigned int code)
+{
+    struct process_space *s;
+
+    if (idx < 0 || idx >= MAX_PROCESSES) return -1;
+    if (idx == current_proc) return -2;             /* 自己退出走 .do_exit */
+    s = &spaces[idx];
+    if (s->state != PS_ALIVE) return 0;             /* 幂等：本来就不在跑 */
+
+    s->state     = PS_EXITED;
+    s->exit_code = code;
+    lifecycle_exited++;
+    space_destroy(idx);
+    return 1;
+}
+
+/* 当前进程主动退出，由 syscall_asm.asm 的 `.do_exit` 调用。
+ * 返回下一个 PS_ALIVE 进程的 saved_esp（标准 pushad 帧形状），
+ * 没有可跑进程时返回 0，由汇编回落 kernel_resume_after_user()。 */
+unsigned int process_exit_current(unsigned int code)
+{
+    int dead = current_proc;
+    struct process_space *me = &spaces[dead];
+
+    if (me->state == PS_ALIVE) {
+        me->state     = PS_EXITED;
+        me->exit_code = code;
+        lifecycle_exited++;
+    }
+    /* 关键：不在这里释放私有页/堆页，也不清栈 —— 我们正踩在上面。 */
+    reclaim_pending = dead;
+
+    for (int k = 1; k <= MAX_PROCESSES; k++) {
+        int n = (dead + k) % MAX_PROCESSES;
+        if (ps_alive(&spaces[n]) && spaces[n].saved_esp) {
+            current_proc = n;
+            write_cr3((unsigned int)(unsigned long)spaces[n].pd);
+            tss_set_kernel_stack(spaces[n].kernel_stack_top - 16, KERNEL_DS);
+            spaces[n].switches++;
+            show_stats(n);
+            /* 帧形状：saved_esp 来自 irq0_stub 的 pushad 帧，与 syscall_stub
+             * 的 `popad; iret` 收尾同形（两者都没有 vector/err 两格），
+             * 所以这里绝不能套 frame_to_exc_shape()。 */
+            return spaces[n].saved_esp;
+        }
+    }
+    return 0;   /* 没有可跑进程 */
+}
+
+void process_reclaim_pending(void)
+{
+    int rp = reclaim_pending;
+
+    if (rp < 0) return;
+    if (rp == current_proc) return;    /* 还在它自己的栈上，等下一次 */
+    reclaim_pending = -1;
+    space_destroy(rp);
+}
+
+void process_lifecycle_stats(unsigned int *exited, unsigned int *reclaimed,
+                             unsigned int *free_slots)
+{
+    unsigned int f = 0;
+
+    for (int i = 0; i < MAX_PROCESSES; i++) {
+        if (spaces[i].state == PS_EMPTY) f++;
+    }
+    if (exited)     *exited     = lifecycle_exited;
+    if (reclaimed)  *reclaimed  = lifecycle_reclaimed;
+    if (free_slots) *free_slots = f;
+}
+
+int process_lifecycle_info(int idx, struct proc_lifecycle *out)
+{
+    struct process_space *s;
+    unsigned int used = 0;
+
+    if (idx < 0 || idx >= MAX_PROCESSES || !out) return -1;
+    s = &spaces[idx];
+    for (unsigned int i = 0; i < USER_HEAP_MAX_PAGES; i++) {
+        if (s->heap_pages[i]) used++;
+    }
+    out->state           = s->state;
+    out->exit_code       = s->exit_code;
+    out->saved_esp       = s->saved_esp;
+    out->private_phys    = s->private_phys;
+    out->heap_pages_used = used;
+    return 0;
 }

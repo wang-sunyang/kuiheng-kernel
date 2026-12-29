@@ -83,6 +83,18 @@ int isolation_probe(struct iso_report *r)
     raw = (unsigned char *)r;
     for (i = 0; i < sizeof(*r); i++) raw[i] = 0;
 
+    /* Build 023 防护：本探针的前提是**两个槽位都在跑**。
+     * `exitbg` 把 proc2 回收后，它的 pd/pt 已按 ADR-0004 的 D2 顺序清零；
+     * 此时若照旧往下走，第 7/8 步会 `iso_write_cr3(r->cr3[1])` 切进一个
+     * 全 0 的页目录 —— 内核代码页当场不可访问，ring0 取指即 #PF。
+     * 所以先确认状态，不在就判定探针不可用，让上层打提示。
+     * （对照：process_space_info 只读字段，不检查 state，不足以防住这一点。） */
+    {
+        struct proc_info pi;
+        if (process_info(0, &pi) != 0 || pi.state != PS_ALIVE) return -1;
+        if (process_info(1, &pi) != 0 || pi.state != PS_ALIVE) return -1;
+    }
+
     if (process_space_info(0, &si0) != 0) return -1;
     if (process_space_info(1, &si1) != 0) return -1;
     si[0] = &si0;
