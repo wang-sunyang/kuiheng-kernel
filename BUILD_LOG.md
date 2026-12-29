@@ -23,6 +23,12 @@
 
 ## 三、Build 契约块
 
+#### Build 024 — 进程槽位复用闭环 / Process slot reuse
+- **主题**：补上 Build 023 留下的「`PS_EMPTY` 槽无创建入口、缺真跑复用证据」——新增 `process_spawn()` 与 `spawnbg` 命令，把 `exitbg` 回收的槽真正重建地址空间/私有页/堆页/内核栈/初始 ring3 帧并恢复调度，闭合 `PS_ALIVE → PS_EXITED → PS_EMPTY → PS_ALIVE` 全环。不新增 `SYS_*` 编号、不改 linker 段布局或 ABI。
+- **验收**：`make` → `exitbg` 见 `stk_free=1/2` → `spawnbg` 见 `proc2 -> PS_ALIVE (space rebuilt)`、`stk_free=0/2` → `ps` 两进程均 `R`、`sw` 与 `bg_counter` 从零重新增长 → `selftest` 输出 `9 passed, 0 failed`；`boot_verify.py --expect dev` 29/29、`--expect release` 34/34；两次独立构建 sha256 一致。
+- **已知限制**：单核无并发退出（TD-18）、退出码仍无消费者（TD-19）、仅复用固定 `MAX_PROCESSES=2` 槽位；复用后 `lifecycle` 的 `reclaimed` 为累计值，`stk_free` 归零不表示未发生过回收。真机未验证（TD-1）；未签名（TD-2）；帧缓冲 4 GiB 以下与 E820 128 条硬约束（TD-3）。
+- **不包含**：`fork`/`exec`、扩大 `MAX_PROCESSES`、进程树与父子关系（需 ADR 决策）。
+
 #### Build 023 — 进程生命周期闭环 / Process lifecycle closure
 - **主题**：为已声明的 `SYS_EXIT`（编号 2，`EBX = exit code`）补上真正的生命周期——`PS_ALIVE → PS_EXITED → PS_EMPTY → 槽位可复用`。改点在汇编 `.do_exit`（`SYS_EXIT` 从不进 `syscall_dispatch`，故 `case SYS_EXIT` 是不可达死代码，此处仅补注释）与新增的 `process_exit_current()` / `process_terminate()` / `process_reclaim_pending()`；`space_destroy()` 固定顺序为「私有页 → 堆页 → 清 pd/pt 内容 → 清 `saved_esp` → 标 `PS_EMPTY`」。`alive` 字段删除，改由 `enum proc_state` 单一真源派生。shell 新增 `exitbg`（proc2 主动退出并当场回收），`ps` 扩为 `R`/`X`/`-` 三态并加 `XC` 退出码列与末尾 `lifecycle` 汇总行，`iso` 支持可选 PID 并对已回收槽位输出 `space: destroyed`，`selftest` 增第 9 项 `PROC LIFECYCLE`。ADR：`docs/adr/0004-process-exit-and-reclaim.md`（同 PR 修正 D1/D2 等六处表述偏差，状态仍为「提议（待维护者定稿）」）。不新增源文件、不改 `Makefile`、不改 `verify.yml`。
 - **验收**：`make STRICT=1` 通过（0 warning）→ `selftest` 输出 `9 passed, 0 failed`（第 9 项 `PROC LIFECYCLE`）→ `ps` 可见两进程 `R` 与末尾 `lifecycle: exited=0 reclaimed=0 stk_free=0/2` → `exitbg` 输出 `proc2 -> PS_EXITED, space reclaimed` 且汇总行变 `reclaimed=1 stk_free=1/2` → `ps` 中 proc2 显示 `-` → `iso 2` 输出 `state=EMPTY` 与 `space: destroyed`，且 shell 继续响应。构建期：`kernel.bin` 49319 B（≤ 65536）、`kuiheng.img` 66048 B、两次独立构建 sha256 一致；段边界 `_kernel_end=0x4e000`（较 master +0x2000，仍低于 `PROC_PRIVATE_VADDR=0x60000`）。运行期验收由 `tools/verify/boot_verify.py` 驱动（真 PS/2 键盘 + VGA 回读），BIOS/UEFI 双路径由 CI `verify.yml` 覆盖。

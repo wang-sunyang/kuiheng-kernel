@@ -27,17 +27,16 @@ kuiheng
 The vendor name never appears as the product name — not in `uname`, not in the
 repo name, and not on the product line of the boot banner.
 
-[![Build 021](docs/build-021-screenshot.png)](docs/build-021-screenshot.png)
+[![Build 024](docs/build-024-screenshot.png)](docs/build-024-screenshot.png)
 
-*Screenshot above is Build 021 in QEMU — a millisecond `sleep` syscall (PIT ch2 busy-wait) plus the `selftest`
-health check; a stale CI assertion was corrected to reflect crash self-healing.*
+*Screenshot above is Build 024 in QEMU — `exitbg` → `spawnbg` → `ps`: the background process exits, its space is
+reclaimed, the `PS_EMPTY` slot is spawned back to `PS_ALIVE`, and both processes run again.*
 
-**Latest Build is 023** — process lifecycle closure: `exitbg` terminates the background process and releases its
-private pages and heap while the shell keeps running, `ps` gains `X`/`-` states plus an `exited` / `reclaimed` /
-`stk_free` summary line, `iso <pid>` inspects a single slot including one that has been destroyed, and `selftest`
-grows to 9 checks (ADR-0004). The Build 022 and 023 screenshots are still missing (see `docs/tech-debt.md` TD-9),
-which is why the image above has not been swapped — the caption states the truth rather than implying a newer
-capture exists.
+**Latest Build is 024** — process slot reuse: `spawnbg` consumes the `PS_EMPTY` slot freed by `exitbg`, rebuilding
+its page tables, private/heap pages, kernel stack and ring3 frame so `PS_ALIVE → PS_EXITED → PS_EMPTY → PS_ALIVE`
+closes with real scheduling evidence. Build 023 (ADR-0004) added the explicit process states and `exitbg`;
+Build 022 (ADR-0003) added the `iso` address-space probe. Screenshots for 013, 016 and 022 were captured in
+2026-12-29 (TD-9 closed); Build 023 has no screenshot.
 
 
 ### Repo name and sysname
@@ -85,7 +84,7 @@ The two can never drift apart: `kuiheng-kernel` minus the `-kernel` suffix is ex
 
 | 项目 | 现状 |
 |------|------|
-| Latest public Build | **022** (2026-12-23) — address-space isolation slice: `iso` shows both CR3s, the PDE0 tables and the private vs. shared frames, plus a restored cross-space write; `selftest` now 8 checks |
+| Latest public Build | **024** (2026-12-29) — process slot reuse: `spawnbg` rebuilds the `PS_EMPTY` slot freed by `exitbg`, closing `PS_ALIVE → PS_EXITED → PS_EMPTY → PS_ALIVE` |
 | Build 契约事实源 | [BUILD_LOG.md](BUILD_LOG.md) — 自 Build 013 起，每个公开 Build 必须含「主题 / 验收 / 已知限制」三行 |
 | 最近一次完整双路径启动验证 | **Build 013** — BIOS/MBR（VGA 文本）与 UEFI/GOP（线性帧缓冲）两条路径均在 QEMU 下通过 |
 | 真机 | **仍未测试** — BIOS 路径是 `org 0x7C00` 的 16 位实模式引导扇区，需要 CSM/Legacy Boot；UEFI 路径是 `uefi/` 下的 PE32+，只在 OVMF 上验证过 |
@@ -288,7 +287,7 @@ kuiheng-kernel/
 
 ## Build Log
 
-> **Rolling window.** This table keeps only the **latest 10 Builds** (currently 014–023).
+> **Rolling window.** This table keeps only the **latest 10 Builds** (currently 015–024).
 > Milestones for 001–012, plus a one-line roll-up of every Build, live in the
 > [CHANGELOG.md](CHANGELOG.md) Build roll-up table; the per-Build technical narrative stays in
 > [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md). When the next Build lands, the oldest row here
@@ -296,7 +295,6 @@ kuiheng-kernel/
 
 | Build | Date | Milestone |
 |-------|------|-----------|
-| 014 | 2026-12-15 | Process auto-respawn — reentrant `process_reset`, deferred safe respawn on the next timer tick, `rs=` counter; `killbg` demo now faults → isolates → revives → reschedules |
 | 015 | 2026-12-15 | Observability — `ps` process table, `uptime` (PIT ticks), `SYS_PS/SYS_UPTIME/SYS_STATS`, per-syscall audit counters |
 | 016 | 2026-12-16 | Boot banner cadence — release-only 350 ms breath after `presents` (PIT ch2 busy-wait, single-source `KH_BANNER_DELAY_MS`, `FAST_BOOT` skip) |
 | 017 | 2026-12-16 | Inter-process communication — single-slot kernel IPC mailbox, `SYS_SEND`/`SYS_RECV`, `say` command, background process receives and prints |
@@ -306,6 +304,7 @@ kuiheng-kernel/
 | 021 | 2026-12-18 | Millisecond sleep — `SYS_SLEEP` (PIT ch2 busy-wait, 1..5000ms), audit slots 16→32, corrected stale CI assertion |
 | 022 | 2026-12-23 | Address-space isolation slice — `iso` prints both processes' CR3 / PDE0 table / private-page physical frames and does a restored cross-space write; `selftest` grows to 8 checks; read-only probe, no ABI or memory-layout change (ADR-0003) |
 | 023 | 2026-12-29 | Process lifecycle closure — explicit `PS_EMPTY` / `PS_ALIVE` / `PS_EXITED` replaces the boolean `alive`; `exitbg` terminates and reclaims the background process's pages on the spot; `ps` gains `X`/`-` states and a `lifecycle: exited= reclaimed= stk_free=` summary; `selftest` grows to 9 checks; the unreachable `SYS_EXIT` C branch is documented and the assembly `.do_exit` path becomes the real exit path (ADR-0004) |
+| 024 | 2026-12-29 | Process slot reuse — `process_spawn()` + `spawnbg` rebuild a `PS_EMPTY` slot into `PS_ALIVE`, closing the full lifecycle with real scheduling evidence; `PROC LIFECYCLE` invariant generalized to `reclaimed == empty + spawned` |
 
 ### Build Contracts
 

@@ -61,6 +61,8 @@ nightglean 出品 · *a nightglean kernel · 长夜拾星*
 - [x] Build 020：集成自检（selftest 逐一验证 7 个子系统、无副作用）
 - [x] Build 021：毫秒休眠（SYS_SLEEP / PIT ch2 忙等 + 审计表扩容 + CI 文案诚实性修正）
 - [x] Build 022：地址空间隔离切片（`iso` 打印两进程 CR3 / PDE0 表 / 私有页物理帧 + 可复原跨空间写，`selftest` 扩到 8 项，不改 ABI 与内存布局，ADR-0003）——**注意：这是切片验证，不是完整隔离模型**
+- [x] Build 023：进程生命周期闭环（显式 `PS_EMPTY`/`PS_ALIVE`/`PS_EXITED`、`exitbg`、`ps` 三态与 `lifecycle` 汇总，`selftest` 9 项，ADR-0004）
+- [x] Build 024：进程槽位复用（`process_spawn()` + `spawnbg` 重建 `PS_EMPTY` 槽，闭合 `PS_ALIVE → PS_EXITED → PS_EMPTY → PS_ALIVE`）
 
 ## 命名分层
 

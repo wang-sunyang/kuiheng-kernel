@@ -74,7 +74,7 @@
 
 - 移除 README 内重复维护的契约块（改为 `BUILD_LOG.md` 单一事实源），避免两处漂移。
 
-### Build 归并表（001–022）
+### Build 归并表（001–024）
 
 | Build | 日期 | 里程碑 |
 | --- | --- | --- |
@@ -100,6 +100,8 @@
 | 020 | 2026-12-17 | 集成自检：`selftest` 覆盖 PMM/堆/NGFS/IPC/brk/SHM/调度 |
 | 021 | 2026-12-18 | 毫秒休眠 `SYS_SLEEP`（1–5000ms），审计槽 16→32 |
 | 022 | 2026-12-23 | 地址空间隔离可验证切片——`iso` 打印两进程 CR3/PDE0 页表/私有页物理页并做可复原跨空间写，`selftest` 增至 8 项；ADR-0003 说明 Makefile 机械命中 G3、实质 G2 |
+| 023 | 2026-12-29 | 进程生命周期闭环——显式 `PS_EMPTY`/`PS_ALIVE`/`PS_EXITED` 取代布尔 `alive`；`exitbg` 终止并回收；`ps` 三态与 `lifecycle` 汇总；`selftest` 9 项（ADR-0004） |
+| 024 | 2026-12-29 | 进程槽位复用——`process_spawn()` + `spawnbg` 将 `PS_EMPTY` 槽重建为 `PS_ALIVE`，闭合完整生命周期；`PROC LIFECYCLE` 不变量推广为 `reclaimed == empty + spawned` |
 
 ### [Unreleased]
 
@@ -178,7 +180,7 @@ checkable and revertible.
 
 - Duplicate contract blocks inside `README.md` (single source is now `BUILD_LOG.md`).
 
-### Build roll-up (001–022)
+### Build roll-up (001–024)
 
 | Build | Date | Milestone |
 | --- | --- | --- |
@@ -204,6 +206,8 @@ checkable and revertible.
 | 020 | 2026-12-17 | Integrated `selftest`: PMM/heap/NGFS/IPC/brk/SHM/scheduler |
 | 021 | 2026-12-18 | Millisecond sleep `SYS_SLEEP` (1–5000 ms), audit slots 16→32 |
 | 022 | 2026-12-23 | Address-space isolation slice — `iso` walks both CR3s / PDE0 tables / private vs. shared frames with a restored cross-space write; `selftest` 8 checks; ADR-0003 records the mechanical `Makefile` G3 hit as substantive G2 |
+| 023 | 2026-12-29 | Process lifecycle closure — explicit `PS_EMPTY`/`PS_ALIVE`/`PS_EXITED` replaces `alive`; `exitbg` terminates and reclaims; `ps` three states + `lifecycle` summary; `selftest` 9 checks (ADR-0004) |
+| 024 | 2026-12-29 | Process slot reuse — `process_spawn()` + `spawnbg` rebuild a `PS_EMPTY` slot into `PS_ALIVE`; `PROC LIFECYCLE` invariant generalized to `reclaimed == empty + spawned` |
 
 ### Known limitations (as of 1.0.0)
 

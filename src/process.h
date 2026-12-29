@@ -175,10 +175,20 @@ int process_terminate(int idx, unsigned int code);
  * process_timer_tick()（已在下一个进程的内核栈）都满足。 */
 void process_reclaim_pending(void);
 
+/* Build 024: spawn into a PS_EMPTY slot (reuse the slot freed by
+ * exitbg / termination).  Calls process_reset() to rebuild PD/PT, private
+ * page, heap pages, kernel stack and initial ring3 frame.  Caller must NOT
+ * be the target slot (we rewrite that slot's kernel stack).
+ * Returns 1 = spawned, 0 = slot not PS_EMPTY, -1 = bad idx,
+ *         -2 = target is current proc, -3 = PMM alloc failed. */
+int process_spawn(int idx);
+
 /* 生命周期汇总：累计退出次数、累计回收次数、空闲栈槽数（PS_EMPTY 数）。
  * 任一指针可传 0（不关心该项）。 */
 void process_lifecycle_stats(unsigned int *exited, unsigned int *reclaimed,
                              unsigned int *free_slots);
+/* Build 024: count of PS_EMPTY slots spawned back to PS_ALIVE. */
+unsigned int process_lifecycle_spawned(void);
 
 /* 单槽只读探针，供 selftest 做结构一致性与零泄漏断言。 */
 struct proc_lifecycle {
