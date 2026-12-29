@@ -48,18 +48,6 @@
 - 影响：引导节奏、调度开销发生退化时不会被告警。
 - 收敛条件：确定 2–3 个可稳定测量的指标并设阈值。
 
-### TD-9 Build 013 / 016 / 022 缺构建截图
-
-- 现状：`docs/build-0NN-screenshot.png` 实际只覆盖 Build 001–012、014、015、017–021；Build 013、016、022 没有截图。此前只有 Build 013 在 README 目录说明里被标注「无图」，Build 016 与 Build 022 的缺失未在任何文档登记。
-- 影响：这三个 Build 的视觉证据链缺失，回看时只能依赖文字验收与 CI 日志；UEFI 路径与 BIOS 路径的观感差异也没有可比对的图。
-- 收敛条件：补拍 Build 013、016、022 的 QEMU 截图（Build 022 需含 `iso` 命令输出画面），或由维护者明确声明这三个 Build 不要求截图，并在 `README.md` 与本节同步说明。
-
-- 环境与执行路径（2026-12-24 复核）：补拍所需条件与当前阻塞——
-  1. 宿主机需 `qemu-system-x86_64` 与 OVMF/edk2 固件（如 `/usr/share/OVMF/OVMF_CODE.fd`）。Build 013、016 走 UEFI/GOP 路径，Build 022 需在 guest shell 输入 `iso` 后截取输出画面。
-  2. 截图按现有命名存入 `docs/build-0NN-screenshot.png`。
-  3. `README.md` 目录说明里「013、016、022 无图」的表述须改为有图，并与本节收敛条件、`BUILD_LOG.md` 对应 Build 块的说法同步。
-  4. 当前维护者所用云端沙箱不具备该条件：无 `qemu-system-x86_64`、`qemu-img`、OVMF 固件、`docker`、`podman`，`uid=1000` 非 root，`/usr` 不可写且 `sudo` 不可用，无法安装或在容器内取得 KVM。因此本项只能在具备虚拟化能力的宿主机由维护者执行，仓库侧不伪造截图。
-
 ### TD-10 gfxfont / txtfont 生成物仍无一致性校验
 
 - 现状：`src/gfxfont.c`、`src/gfxfont.h` 的生成链 `tools/gfxfont/01_rasterize.py`（ImageMagick `convert` + Noto Sans CJK SC）→ `glyphs.json` → `02_emit_c.py`，中间物 `glyphs.json` 未入库，无法重生成；`src/txtfont_glyphs.h` 在仓库内没有生成入口。TD-6 关闭时这两项只能跳过。
@@ -130,5 +118,15 @@
 - 结论：`BUILD_LOG.md` 的 Build 013 契约块写「截图目录仅覆盖 001–012、014–021」，暗示 016 有截图；实际 `docs/` 下只有 001–012、014、015、017–021 共 19 张 `build-NNN-screenshot.png`，016 仅有 `docs/build-016-timing.txt`（时序原始记录），013 与 022 无图。已改为「001–012、014、015、017–021（013、016、022 无图；016 仅有 `docs/build-016-timing.txt` 时序记录）」。
 - 证据：`ls docs/*.png` 的编号集合为 001–012、014、015、017–021；`ls docs/ | grep build-` 多出的唯一非图片文件是 `build-016-timing.txt`。
 - 交叉验证：`README.md` 的目录树注释本来就写「001–012、014、015、017–021 的 QEMU 截图（013、016、022 无图）」，与目录实际一致，故以 README 口径为准、修 BUILD_LOG。
+
+### TD-9 Build 013 / 016 / 022 缺构建截图（已关闭 2026-12-29）
+
+- 结论：三张截图已按各自历史 commit 的真实构建产物补拍，截图目录现覆盖 Build 001–022 全部编号。
+- 证据（全部为真实 QEMU 运行 + HMP `screendump`，无合成/复用）：
+  - `docs/build-013-screenshot.png`：由 tag `build-013`（`a228917`）构建，`make uefi && make esp` + OVMF `OVMF_CODE_4M.fd` 启动，1280×800；画面含 `夔衡 Kuiheng 0.1.0 — a nightglean kernel`、NGFS 自检、`CR0 ... UEFI/GOP`。8 秒与 16 秒两次抓屏字节一致，画面稳定。
+  - `docs/build-016-screenshot.png`：由 `7ddaf6c` 以 `make BANNER=release uefi && make esp` 构建 + OVMF 启动，1280×800；串口六行发布版文案完整（presents 后无空行，350ms 时序由 `docs/build-016-timing.txt` 独立记录）。
+  - `docs/build-022-screenshot.png`：由 `ca25231` 的 BIOS 镜像启动，经 PS/2 键盘真实输入 `iso` 后抓屏，720×400；含 `=== ADDRESS SPACE ISOLATION (Build 022) ===` 两进程 CR3/PDE0/私有页与共享页 `0xB0000` 对照、`RESULT: 8 passed, 0 failed`。
+- 口径同步：`README.md` 目录树注释、`BUILD_LOG.md` Build 013 已知限制、`docs/ARCHITECTURE-STAGES.md` S11 遗留项均已更新为「有图」。013/016 为 UEFI/GOP 1280×800，与 BIOS 路径 720×400 尺寸不同，属真实 GOP 分辨率差异，未做缩放。
+- 环境说明：2026-12-24 复核时云端沙箱无 QEMU/OVMF 的判断对当时环境成立；2026-12-29 该沙箱已具备 `qemu-system-x86_64` 8.2.2、`/usr/share/OVMF/OVMF_CODE_4M.fd` 与 `mtools`，故本项得以收敛。
 
 
