@@ -32,10 +32,12 @@ repo name, and not on the product line of the boot banner.
 *Screenshot above is Build 021 in QEMU — a millisecond `sleep` syscall (PIT ch2 busy-wait) plus the `selftest`
 health check; a stale CI assertion was corrected to reflect crash self-healing.*
 
-**Latest Build is 022** — address-space isolation slice (`iso` prints both processes' CR3 / PDE0 table / private
-frames and performs a restored cross-space write; `selftest` grows to 8 checks; no ABI or memory-layout change,
-ADR-0003). The Build 022 screenshot is still missing (see `docs/tech-debt.md` TD-9), which is why the image above
-has not been swapped — the caption states the truth rather than implying a newer capture exists.
+**Latest Build is 023** — process lifecycle closure: `exitbg` terminates the background process and releases its
+private pages and heap while the shell keeps running, `ps` gains `X`/`-` states plus an `exited` / `reclaimed` /
+`stk_free` summary line, `iso <pid>` inspects a single slot including one that has been destroyed, and `selftest`
+grows to 9 checks (ADR-0004). The Build 022 and 023 screenshots are still missing (see `docs/tech-debt.md` TD-9),
+which is why the image above has not been swapped — the caption states the truth rather than implying a newer
+capture exists.
 
 
 ### Repo name and sysname
@@ -286,7 +288,7 @@ kuiheng-kernel/
 
 ## Build Log
 
-> **Rolling window.** This table keeps only the **latest 10 Builds** (currently 013–022).
+> **Rolling window.** This table keeps only the **latest 10 Builds** (currently 014–023).
 > Milestones for 001–012, plus a one-line roll-up of every Build, live in the
 > [CHANGELOG.md](CHANGELOG.md) Build roll-up table; the per-Build technical narrative stays in
 > [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md). When the next Build lands, the oldest row here
@@ -294,7 +296,6 @@ kuiheng-kernel/
 
 | Build | Date | Milestone |
 |-------|------|-----------|
-| 013 | 2026-12-15 | Syscall argument safety, boot crash fix, PS/2 set-1 keymap, `uname -s` index fix, VGA mode 13h banner, GETPID, shift/caps layers, 64-bit background counter, 16×16 CJK fallback — merged into `master` via PR #1; then UEFI boot — PE32+ EFI application with GOP framebuffer output, UEFI memory map translated to E820, 64->32-bit shim, UEFI-only firmware boots without CSM, same `kernel.bin` serves both paths |
 | 014 | 2026-12-15 | Process auto-respawn — reentrant `process_reset`, deferred safe respawn on the next timer tick, `rs=` counter; `killbg` demo now faults → isolates → revives → reschedules |
 | 015 | 2026-12-15 | Observability — `ps` process table, `uptime` (PIT ticks), `SYS_PS/SYS_UPTIME/SYS_STATS`, per-syscall audit counters |
 | 016 | 2026-12-16 | Boot banner cadence — release-only 350 ms breath after `presents` (PIT ch2 busy-wait, single-source `KH_BANNER_DELAY_MS`, `FAST_BOOT` skip) |
@@ -304,6 +305,7 @@ kuiheng-kernel/
 | 020 | 2026-12-17 | Integrated self-test — `selftest` checks PMM/heap/NGFS/IPC/brk/SHM/SCHED, no lasting side effects |
 | 021 | 2026-12-18 | Millisecond sleep — `SYS_SLEEP` (PIT ch2 busy-wait, 1..5000ms), audit slots 16→32, corrected stale CI assertion |
 | 022 | 2026-12-23 | Address-space isolation slice — `iso` prints both processes' CR3 / PDE0 table / private-page physical frames and does a restored cross-space write; `selftest` grows to 8 checks; read-only probe, no ABI or memory-layout change (ADR-0003) |
+| 023 | 2026-12-29 | Process lifecycle closure — explicit `PS_EMPTY` / `PS_ALIVE` / `PS_EXITED` replaces the boolean `alive`; `exitbg` terminates and reclaims the background process's pages on the spot; `ps` gains `X`/`-` states and a `lifecycle: exited= reclaimed= stk_free=` summary; `selftest` grows to 9 checks; the unreachable `SYS_EXIT` C branch is documented and the assembly `.do_exit` path becomes the real exit path (ADR-0004) |
 
 ### Build Contracts
 

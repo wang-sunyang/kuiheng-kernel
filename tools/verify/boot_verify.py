@@ -7,10 +7,13 @@
 断言（每条都是真实 QEMU 启动后的实测，不是"编译通过"）：
   1. ring3 shell 提示符出现
   2. 引导页：串口 UTF-8 原文 + VGA 文本行（dev / release 两版）
-  3. 真键盘敲 uname / uname -s -> kuiheng
-  4. log int 只开一小窗：killbg 后 #PF(v=0e) 恰好 1 次、#GP(v=0d) 0 次、
+  3. selftest 9/9 全通过（Build 023 起含 PROC LIFECYCLE 一项）
+  4. 真键盘敲 uname / uname -s -> kuiheng
+  5. log int 只开一小窗：killbg 后 #PF(v=0e) 恰好 1 次、#GP(v=0d) 0 次、
      无 triple fault / CPU reset、qemu 进程存活
-  5. #PF 之后 shell 仍接受命令
+  6. #PF 之后 shell 仍接受命令
+  7. Build 023 生命周期闭环：exitbg 后 reclaimed=1、stk_free=1/2，
+     ps 中 proc2 为 PS_EMPTY（`-`），iso 2 -> space: destroyed，shell 仍存活
 失败非 0 退出。
 """
 import argparse
@@ -173,6 +176,16 @@ def main():
                       '734ff258de5a10d48d27de13a33ee7ab4760d2a42f1c362b4bfcafa1aa302ff8',
                       hashlib.sha256(fb).hexdigest()[:16])
 
+        # --- Build 023: 集成自检 9 项全通过 ---
+        # 必须放在最前面：selftest 第 6/7 项要求两个进程都在跑，
+        # 而下面的 killbg 会让 proc2 崩溃（虽然会重生，但截面上就变了）。
+        h.type('selftest\n')
+        ok, txt = h.wait_for('9 passed, 0 failed', timeout=25)
+        check('selftest: 9 passed, 0 failed（Build 023 起含第 9 项）', ok)
+        if ok:
+            check('selftest: 无任何 FAIL 行', 'FAIL' not in txt,
+                  'FAIL 行数=%d' % txt.count('FAIL'))
+
         h.type('uname\n')
         time.sleep(0.5)
         lines = [l.strip() for l in h.text().splitlines()]
@@ -221,6 +234,49 @@ def main():
         check('isolation: #PF 之后 shell 继续接受命令（严格）', nxt == 'kuiheng',
               'next=%r' % (nxt,))
         check('isolation: 无 KERNEL PANIC', 'KERNEL PANIC' not in h.text())
+
+        # ============================================================
+        #  Build 023: 进程生命周期闭环（退出 -> 回收 -> 槽位复用）
+        #
+        #  为什么 exitbg 排在 killbg 后面：
+        #    killbg 需要 proc2 还活着才能注入 fault，而 exitbg 会把它杀掉；
+        #    并且 killbg 的崩溃本身已计入一次 exited（崩溃也是退出），
+        #    所以这里断言的是恒定值 reclaimed=1 / stk_free=1/2，
+        #    exited 只要求 >= 1（干净启动态下是 1，跑过 killbg 后是 2）。
+        # ============================================================
+        h.type('exitbg\n')
+        ok, txt = h.wait_for('exitbg: proc2', timeout=8)
+        check('build023: exitbg 报告 proc2 -> PS_EXITED 并回收', ok)
+
+        h.type('ps\n')
+        ok, txt = h.wait_for('lifecycle:', timeout=8)
+        m = re.search(r'exited=(\d+) reclaimed=(\d+) stk_free=(\d+)/(\d+)', txt)
+        check('build023: ps 末尾出现 lifecycle 汇总行', ok and m is not None,
+              'match=%r' % (m.group(0) if m else None,))
+        if m:
+            check('build023: reclaimed=1（槽位完成回收 1 次）',
+                  int(m.group(2)) == 1, m.group(0))
+            check('build023: stk_free=1/2（一个内核栈槽回到可复用）',
+                  int(m.group(3)) == 1 and int(m.group(4)) == 2, m.group(0))
+            check('build023: exited>=1（崩溃与主动退出都计入退出）',
+                  int(m.group(1)) >= 1, m.group(0))
+        # ps 里 proc2 必须是空闲态 `-`（PS_EMPTY），不再是 R/D 二态之一
+        ps_rows = [l for l in txt.splitlines() if re.match(r'^\s*2\s', l)]
+        check('build023: ps 中 proc2 显示 `-`（PS_EMPTY，资源已交还）',
+              any(' - ' in r for r in ps_rows), 'rows=%r' % ps_rows)
+
+        h.type('iso 2\n')
+        ok, txt = h.wait_for('space: destroyed', timeout=8)
+        check('build023: iso 2 -> space: destroyed', ok)
+        check('build023: iso 2 报告 state=EMPTY', 'state=EMPTY' in txt)
+
+        # exitbg 杀掉的是 proc2，shell（proc1）必须完全不受影响
+        h.type('uname\n')
+        time.sleep(0.8)
+        nxt = next_line_after(h.text(), 'kuiheng> uname')
+        check('build023: exitbg 之后 shell 仍存活并响应命令', nxt == 'kuiheng',
+              'next=%r' % (nxt,))
+        check('build023: 无 KERNEL PANIC', 'KERNEL PANIC' not in h.text())
 
         h.shot(os.path.join(work, 'final.ppm'))
         open(os.path.join(work, 'final_screen.txt'), 'w').write(h.text() + '\n')

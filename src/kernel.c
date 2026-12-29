@@ -684,6 +684,11 @@ static int next_process = 0;
 
 void kernel_resume_after_user(void)
 {
+    /* Build 023: 这里已站在 0x90000 的干净栈上（.do_exit 的回落分支切过来
+     * 的），是安全上下文 —— 可以处理主动退出的延迟回收。
+     * process_reclaim_pending() 内部会跳过「正在自己栈上」的情况。 */
+    process_reclaim_pending();
+
     if (next_process < 2) {
         int idx = next_process++;
         syscall_launch_process(idx);         /* iret into ring3; never returns */
