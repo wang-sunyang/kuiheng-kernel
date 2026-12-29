@@ -271,9 +271,11 @@ static void cmd_selftest(void)
         /* 9.3 非 EMPTY 槽位必须真的持有可调度上下文。 */
         if (lc.state == PS_ALIVE && !lc.saved_esp) lc_ok = 0;
     }
-    /* 9.4 累计不变量：reclaimed == 当前 EMPTY 槽数，且 exited >= reclaimed
-     *     （崩溃重生只增 exited 不增 reclaimed，所以是 >=）。 */
-    if (lc_rc != lc_empty) lc_ok = 0;
+    /* 9.4 累计不变量（Build 024 推广）：每回收一个槽位，它要么仍是 EMPTY，
+     *    要么已被 spawnbg 重新占用 —— reclaimed == lc_empty + spawned。
+     *    Build 023 的 reclaimed == lc_empty 是 spawned==0 时的特例。
+     *    另 exited >= reclaimed（崩溃重生只增 exited 不增 reclaimed）。 */
+    if (lc_rc != lc_empty + process_lifecycle_spawned()) lc_ok = 0;
     if (lc_ex < lc_rc) lc_ok = 0;
     if (lc_fs != lc_empty) lc_ok = 0;
     /* 9.5 探针本身零副作用：前后 PMM 空闲页数必须一致。 */
@@ -659,7 +661,7 @@ static unsigned int sys_exec(const char *cmd, unsigned int len)
             "\nCommands: help  uname  ver  whoami  ls  cat <file>\n"
             "          write <file> <text>  echo <text>  killbg (respawn demo)\n"
             "          ps  uptime  stats  mem  shm  iso [pid]  selftest  sleep <ms>\n"
-            "          exitbg (proc2 exits and is reclaimed)\n";
+            "          exitbg (proc2 exits)  spawnbg (reuse its slot)\n";
         kprint(s, sizeof(s) - 1);
         return 1;
     }
@@ -725,6 +727,29 @@ static unsigned int sys_exec(const char *cmd, unsigned int len)
             KPS("\nexitbg: refused - that is the current process\n");
         } else {
             KPS("\nexitbg: invalid pid\n");
+        }
+        return 1;
+    }
+    /* Build 024: `spawnbg` — reuse the PS_EMPTY slot freed by exitbg. */
+    if (str_eq(cmd, "spawnbg", len)) {
+        int r = process_spawn(1);
+        if (r == 1) {
+            unsigned int ex = 0, rc = 0, fsl = 0;
+            process_lifecycle_stats(&ex, &rc, &fsl);
+            KPS("\nspawnbg: proc2 -> PS_ALIVE (space rebuilt)\n");
+            KPS("  lifecycle: exited=");
+            print_uint(ex);
+            KPS(" reclaimed=");
+            print_uint(rc);
+            KPS(" stk_free=");
+            print_uint(fsl);
+            KPS("/");
+            print_uint((unsigned int)MAX_PROCESSES);
+            KPS("\n");
+        } else if (r == 0) {
+            KPS("\nspawnbg: proc2 already ALIVE (nothing to do)\n");
+        } else {
+            KPS("\nspawnbg: cannot spawn proc2 (slot busy or alloc failed)\n");
         }
         return 1;
     }

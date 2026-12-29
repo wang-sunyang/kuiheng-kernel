@@ -49,6 +49,7 @@ static int reclaim_pending = -1;
 /* Build 023: 累计计数器（只增不减，掉电清零）。 */
 static unsigned int lifecycle_exited = 0;      /* 进入 PS_EXITED 的次数 */
 static unsigned int lifecycle_reclaimed = 0;   /* 完成回收（-> PS_EMPTY）的次数 */
+static unsigned int lifecycle_spawned = 0;     /* Build 024: 复用 PS_EMPTY 的次数 */
 
 /* Build 023: 状态判定唯一出处 —— `alive` 不再作为独立字段存在。 */
 static int ps_alive(const struct process_space *s)
@@ -824,6 +825,29 @@ void process_reclaim_pending(void)
     space_destroy(rp);
 }
 
+/* Build 024: resurrect a PS_EMPTY slot into a fresh PS_ALIVE process.
+ * Closes the loop left open by Build 023: PS_ALIVE -> PS_EXITED ->
+ * PS_EMPTY -> PS_ALIVE.  process_reset() is reentrant and already frees any
+ * stale private/heap pages, rebuilds PD/PT (including the shared page),
+ * allocates a new private page, and installs a fresh ring3 frame on the
+ * slot's kernel stack.  Caller must not be idx itself. */
+int process_spawn(int idx)
+{
+    if (idx < 0 || idx >= MAX_PROCESSES) return -1;
+    if (idx == current_proc) return -2;
+    struct process_space *s = &spaces[idx];
+    if (s->state != PS_EMPTY) return 0;
+
+    process_reset(idx);
+    /* process_reset() may fail to allocate a private page (PMM empty), in
+     * which case it leaves state == PS_EMPTY and saved_esp == 0. */
+    if (s->state == PS_ALIVE) {
+        lifecycle_spawned++;
+        return 1;
+    }
+    return -3;
+}
+
 void process_lifecycle_stats(unsigned int *exited, unsigned int *reclaimed,
                              unsigned int *free_slots)
 {
@@ -835,6 +859,12 @@ void process_lifecycle_stats(unsigned int *exited, unsigned int *reclaimed,
     if (exited)     *exited     = lifecycle_exited;
     if (reclaimed)  *reclaimed  = lifecycle_reclaimed;
     if (free_slots) *free_slots = f;
+}
+
+/* Build 024: how many PS_EMPTY slots have been spawned back to PS_ALIVE. */
+unsigned int process_lifecycle_spawned(void)
+{
+    return lifecycle_spawned;
 }
 
 int process_lifecycle_info(int idx, struct proc_lifecycle *out)

@@ -25,11 +25,11 @@ kuiheng
 
 厂牌名不会作为产品名出现 —— 不在 `uname` 里，不在 repo 名里，也不在引导页的产品行上。
 
-[![Build 021](docs/build-021-screenshot.png)](docs/build-021-screenshot.png)
+[![Build 024](docs/build-024-screenshot.png)](docs/build-024-screenshot.png)
 
-*上图是 Build 021 在 QEMU 中运行——毫秒级 `sleep` 系统调用（PIT ch2 忙等）+ `selftest` 健康检查；顺带修正了过时的 CI 断言文案以反映崩溃自愈。*
+*上图是 Build 024 在 QEMU 中运行——`exitbg` → `spawnbg` → `ps`：后台进程退出、空间回收、`PS_EMPTY` 槽重新生成为 `PS_ALIVE`，两进程恢复运行。*
 
-**最新公开 Build 为 023**——进程生命周期闭环：`exitbg` 当场终止后台进程并释放其私有页与堆，而 shell 继续运行；`ps` 新增 `X`/`-` 状态与 `exited` / `reclaimed` / `stk_free` 汇总行；`iso <pid>` 可单槽查看，包括已销毁的槽位；`selftest` 扩到 9 项（ADR-0004）。Build 022 与 023 的构建截图尚未补齐（见 `docs/tech-debt.md` TD-9），因此上图未替换——用文字说明真实状态，而不是让人误以为已有更新的截图。
+**最新公开 Build 为 024**——进程槽位复用：`spawnbg` 消费 `exitbg` 腾出的 `PS_EMPTY` 槽，重建页表、私有页/堆页、内核栈与 ring3 初始帧，让 `PS_ALIVE → PS_EXITED → PS_EMPTY → PS_ALIVE` 有真跑调度证据闭合。Build 023（ADR-0004）引入显式进程状态与 `exitbg`；Build 022（ADR-0003）引入 `iso` 地址空间探针。Build 013 / 016 / 022 的截图已于 2026-12-29 补拍（TD-9 已关闭）；Build 023 无截图。
 
 ### 仓库名与 sysname
 
@@ -228,14 +228,13 @@ kuiheng-kernel/
 
 ## 构建记录
 
-> **滚动窗口。** 本表只保留**最近 10 个 Build**（当前为 014–023）。
+> **滚动窗口。** 本表只保留**最近 10 个 Build**（当前为 015–024）。
 > 001–012 的里程碑、以及每个 Build 的一句话归并，见 [CHANGELOG.md](CHANGELOG.md) 的 Build 归并表；
 > 逐 Build 技术叙述仍在 [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md)。下一个 Build 落地时，
 > 把本表最老的一行旋出到该归并表——**本表不得长过 10 行**。
 
 | 构建 | 日期 | 里程碑 |
 |------|------|--------|
-| 014 | 2026-12-15 | 进程自愈重生——可重入的 `process_reset`、在下一 tick 安全延迟重生、`rs=` 计数；`killbg` 演示从"永久死亡"变为"故障→隔离→重生→恢复调度" |
 | 015 | 2026-12-15 | 可观测性——`ps` 进程表、`uptime`（PIT tick）、`SYS_PS/UPTIME/STATS`、每系统调用审计计数 |
 | 016 | 2026-12-16 | 引导页节奏——发布版 `presents` 后 350ms 呼吸（PIT ch2 忙等、单一真源 `KH_BANNER_DELAY_MS`、`FAST_BOOT` 跳过）|
 | 017 | 2026-12-16 | 进程间通信——内核单槽 IPC 邮箱、`SYS_SEND`/`SYS_RECV`、`say` 命令，后台进程接收并打印 |
@@ -245,6 +244,7 @@ kuiheng-kernel/
 | 021 | 2026-12-18 | 毫秒休眠——`SYS_SLEEP`（PIT ch2 忙等，1..5000ms）、审计表 16→32、修正过时 CI 文案 |
 | 022 | 2026-12-23 | 地址空间隔离可验证切片——`iso` 命令打印两进程 CR3/PDE0 页表/私有页物理页并做可复原跨空间写，`selftest` 增至 8 项；纯只读探针，不改 ABI 与内存布局（ADR-0003）|
 | 023 | 2026-12-29 | 进程生命周期闭环——用显式 `PS_EMPTY` / `PS_ALIVE` / `PS_EXITED` 取代布尔 `alive`；`exitbg` 当场终止后台进程并回收其物理页；`ps` 增加 `X`/`-` 状态与 `lifecycle: exited= reclaimed= stk_free=` 汇总行；`selftest` 增至 9 项；原先不可达的 `SYS_EXIT` C 分支改为注明，汇编 `.do_exit` 成为真实退出路径（ADR-0004）|
+| 024 | 2026-12-29 | 进程槽位复用——`process_spawn()` + `spawnbg` 把 `PS_EMPTY` 槽重建为 `PS_ALIVE`，以真跑调度证据闭合完整生命周期；`PROC LIFECYCLE` 不变量推广为 `reclaimed == empty + spawned` |
 
 ### Build 契约
 
