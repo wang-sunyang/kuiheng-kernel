@@ -11,6 +11,12 @@
 
 分级依据见 `docs/engineering/change-policy.md`；判不准按 G3 处理。
 
+## 维护者确认（仅 `no-build: <理由>` 时必填）
+
+<!-- 由维护者本人在 PR 正文追加一行 no-build-approved-by 记录（冒号后填姓名或评论链接）。
+     提交者自填不构成批准；scripts/check-changeset.sh 会校验该行非空，缺失即阻断。
+     本注释内的文字不计入校验。 -->
+
 ## 验收（贴真实命令与结果）
 
 ```bash

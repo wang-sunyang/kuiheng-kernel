@@ -13,7 +13,7 @@
 | 级别 | 判定 | 必须做的事 |
 |---|---|---|
 | G0 治理类 | 只动 `docs/**`、`.github/**`、`scripts/**`、`README*.md`、`README.zh-CN.md`、`CONTRIBUTING.md`、`BUILD_POLICY.md`、`BUILD_LOG.md`、`GOVERNANCE.md`、`AGENTS.md`、`AUTHORS.md`、`.mailmap`、`LICENSE` | 不需 Build 号；需通过文档门禁（见第三节） |
-| G1 内部改动 | 动 `src/**`、`uefi/**`、`Makefile`，但不改变对外可观察行为 | 需能 boot 到 banner 且 smoke 通过；在 PR 描述写清「为什么不是行为变更」 |
+| G1 内部改动 | 动 `src/**`、`uefi/**`、`Makefile`，但不改变对外可观察行为 | 需能 boot 到 banner 且 smoke 通过；在 PR 描述写清「为什么不是行为变更」；若用 `no-build: <理由>` 免 Build 号，须由维护者在 PR 正文写入 `no-build-approved-by: <姓名/评论链接>` 确认行，缺失即阻断 |
 | G2 Build 改动 | 引入新的可演示能力或改变既有行为 | 必须绑定 Build 号，并按 `BUILD_POLICY.md` 写三行契约（主题 / 验收 / 已知限制），README 双语同步 |
 | G3 破坏性改动 | 改变 `int 0x80` ABI、镜像布局、内存布局、引导协议或构建工具链版本 | 必须先写 ADR，附迁移说明与回滚方式；默认拆成独立 PR；不得与 G2 混提 |
 
